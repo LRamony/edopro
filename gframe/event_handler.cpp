@@ -23,6 +23,7 @@
 #include "custom_skin_enum.h"
 #include "Base64.h"
 #include <IrrlichtDevice.h>
+#include <IGUIImage.h>
 #include <ISceneManager.h>
 #include <ICameraSceneNode.h>
 #include <ISceneManager.h>
@@ -1934,6 +1935,19 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event, bool& stopPropagation)
 				mainGame->should_reload_skin = true;
 				break;
 			}
+			case BUTTON_CARD_LOCK_KEY: {
+				mainGame->waitingForCardLockKey = true;
+				mainGame->gSettings.btnCardLockKey->setText(L"Press a key...");
+				break;
+			}
+			case BUTTON_CARD_POPUP_CLOSE: {
+				mainGame->HideElement(mainGame->wCardPopup);
+				return true;
+			}
+			case BUTTON_OPEN_TEXTURES: {
+				Utils::SystemOpen(EPRO_TEXT("./textures/"), Utils::OPEN_FILE);
+				return true;
+			}
 			case BUTTON_SHOW_SETTINGS: {
 				if (!mainGame->gSettings.window->isVisible())
 					mainGame->PopupElement(mainGame->gSettings.window);
@@ -1942,7 +1956,14 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event, bool& stopPropagation)
 			}
 			case BUTTON_APPLY_RESTART: {
 				try {
-					gGameConfig->dpi_scale = static_cast<uint32_t>(std::stol(mainGame->gSettings.ebDpiScale->getText())) / 100.0;
+					long scale = std::stol(mainGame->gSettings.ebDpiScale->getText());
+					if(scale < 50)
+						scale = 50;
+					else if(scale > 300)
+						scale = 300;
+					gGameConfig->dpi_scale = static_cast<float>(scale) / 100.0f;
+					gGameConfig->windowStruct.clear();
+					mainGame->SaveConfig();
 					mainGame->restart = true;
 					//mainGame->device->closeDevice();
 				} catch(...){}
@@ -1966,6 +1987,24 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event, bool& stopPropagation)
 			}
 			case BUTTON_SETTINGS_REPLAY_SPEED_RESET: {
 				mainGame->SetReplaySpeed(1.0f);
+				break;
+			}
+			case BUTTON_BROWSE_BGM: {
+				epro::path_string selected;
+				if(Utils::SelectFolderDialog(gGameConfig->customBgmPath, selected)) {
+					mainGame->gSettings.ebBgmFolder->setText(Utils::ToUnicodeIfNeeded(selected).data());
+					mainGame->ApplyBgmFolder(selected);
+				}
+				break;
+			}
+			case BUTTON_APPLY_BGM: {
+				const epro::path_string path = Utils::ToPathString(std::wstring(mainGame->gSettings.ebBgmFolder->getText()));
+				mainGame->ApplyBgmFolder(path);
+				break;
+			}
+			case BUTTON_REMOVE_BGM: {
+				mainGame->gSettings.ebBgmFolder->setText(L"");
+				mainGame->ApplyBgmFolder(EPRO_TEXT(""));
 				break;
 			}
 			}
@@ -2110,6 +2149,13 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event, bool& stopPropagation)
 				gGameConfig->loopMusic = static_cast<irr::gui::IGUICheckBox*>(event.GUIEvent.Caller)->isChecked();
 				break;
 			}
+			case CHECKBOX_RANDOM_BGM: {
+				gGameConfig->randomBgm = static_cast<irr::gui::IGUICheckBox*>(event.GUIEvent.Caller)->isChecked();
+				if(gSoundManager)
+					gSoundManager->SetRandomBgm(gGameConfig->randomBgm);
+				mainGame->SaveConfig();
+				break;
+			}
 #ifdef DISCORD_APP_ID
 			case CHECKBOX_DISCORD_INTEGRATION: {
 				gGameConfig->discordIntegration = static_cast<irr::gui::IGUICheckBox*>(event.GUIEvent.Caller)->isChecked();
@@ -2178,6 +2224,11 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event, bool& stopPropagation)
 			case EDITBOX_REPLAY_SPEED: {
 				mainGame->SetReplaySpeed(ParseReplaySpeed(event.GUIEvent.Caller->getText(), gGameConfig->replaySpeed));
 				break;
+			}
+			case EDITBOX_BGM_FOLDER: {
+				const epro::path_string path = Utils::ToPathString(std::wstring(event.GUIEvent.Caller->getText()));
+				mainGame->ApplyBgmFolder(path);
+				return true;
 			}
 			}
 			break;
@@ -2260,10 +2311,46 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event, bool& stopPropagation)
 				mainGame->ApplyLocale(mainGame->gSettings.cbCurrentLocale->getSelected());
 				return true;
 			}
+			case COMBOBOX_STARTUP_RESOLUTION: {
+				const int selected = mainGame->gSettings.cbStartupResolution->getSelected();
+				if(selected < 0)
+					return true;
+				const uint32_t packed = static_cast<uint32_t>(mainGame->gSettings.cbStartupResolution->getItemData(selected));
+				gGameConfig->windowWidth = packed >> 16;
+				gGameConfig->windowHeight = packed & 0xffffu;
+				gGameConfig->windowStruct.clear();
+				mainGame->SaveConfig();
+				return true;
+			}
 			case COMBOBOX_CORE_LOG_OUTPUT: {
 				int selected = mainGame->gSettings.cbCoreLogOutput->getSelected();
 				if (selected < 0) return true;
 				gGameConfig->coreLogOutput = mainGame->gSettings.cbCoreLogOutput->getItemData(selected);
+				return true;
+			}
+			case COMBOBOX_FIELD_ART:
+			case COMBOBOX_COVER_ART:
+			case COMBOBOX_MENU_ART:
+			case COMBOBOX_DECK_ART: {
+				irr::gui::IGUIComboBox* combo = nullptr;
+				epro::path_string* config = nullptr;
+				switch(id) {
+				case COMBOBOX_FIELD_ART: combo = mainGame->gSettings.cbFieldArt; config = &gGameConfig->fieldArt; break;
+				case COMBOBOX_COVER_ART: combo = mainGame->gSettings.cbCoverArt; config = &gGameConfig->coverArt; break;
+				case COMBOBOX_MENU_ART: combo = mainGame->gSettings.cbMenuArt; config = &gGameConfig->menuArt; break;
+				default: combo = mainGame->gSettings.cbDeckArt; config = &gGameConfig->deckArt; break;
+				}
+				const int selected = combo->getSelected();
+				if(selected < 0)
+					return true;
+				if(selected == 0)
+					config->clear();
+				else {
+					const auto* text = combo->getItem(selected);
+					config->assign(text ? text : L"");
+				}
+				mainGame->imageManager.ReloadArtTextures();
+				mainGame->SaveConfig();
 				return true;
 			}
 			}
@@ -2274,6 +2361,20 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event, bool& stopPropagation)
 		break;
 	}
 	case irr::EET_KEY_INPUT_EVENT: {
+		if(mainGame->waitingForCardLockKey) {
+			if(!event.KeyInput.PressedDown && !event.KeyInput.Control && !event.KeyInput.Shift) {
+				gGameConfig->cardLockKey = event.KeyInput.Key;
+				mainGame->waitingForCardLockKey = false;
+				mainGame->UpdateCardLockKeyButton();
+				mainGame->SaveConfig();
+			}
+			return true;
+		}
+		if(!event.KeyInput.PressedDown && !mainGame->HasFocus(irr::gui::EGUIET_EDIT_BOX)
+		   && event.KeyInput.Key == static_cast<irr::EKEY_CODE>(gGameConfig->cardLockKey)) {
+			mainGame->ToggleCardInfoLock();
+			return true;
+		}
 		switch(event.KeyInput.Key) {
 		case irr::KEY_KEY_C: {
 			if(event.KeyInput.Control && mainGame->HasFocus(irr::gui::EGUIET_LIST_BOX)) {
@@ -2306,6 +2407,10 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event, bool& stopPropagation)
 			return true;
 		}
 		case irr::KEY_ESCAPE: {
+			if(mainGame->wCardPopup->isVisible()) {
+				mainGame->HideElement(mainGame->wCardPopup);
+				return true;
+			}
 			if(!mainGame->HasFocus(irr::gui::EGUIET_EDIT_BOX))
 				mainGame->device->minimizeWindow();
 			return true;
@@ -2374,6 +2479,22 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event, bool& stopPropagation)
 			return true;
 		};
 		switch (event.MouseInput.Event) {
+			case irr::EMIE_LMOUSE_DOUBLE_CLICK: {
+				if(mainGame->wCardPopup->isVisible() || (!mainGame->dInfo.isInDuel && !mainGame->dInfo.isReplay))
+					break;
+				irr::gui::IGUIElement* root = mainGame->env->getRootGUIElement();
+				irr::gui::IGUIElement* elem = root->getElementFromPoint({ event.MouseInput.X, event.MouseInput.Y });
+				const bool on_card_element = elem == static_cast<irr::gui::IGUIElement*>(mainGame->imgCard)
+					|| (elem && elem->getID() >= BUTTON_CARD_0 && elem->getID() <= BUTTON_CARD_4)
+					|| (elem && elem->getID() >= BUTTON_DISPLAY_0 && elem->getID() <= BUTTON_DISPLAY_4);
+				const uint32_t code = (hovered_card && hovered_card->code) ? hovered_card->code
+					: (on_card_element ? mainGame->showingcard : 0);
+				if(!code)
+					break;
+				mainGame->ShowCardPopup(code);
+				stopPropagation = true;
+				return true;
+			}
 			case irr::EMIE_MOUSE_WHEEL: {
 				irr::gui::IGUIElement* root = mainGame->env->getRootGUIElement();
 				irr::gui::IGUIElement* elem = root->getElementFromPoint({ event.MouseInput.X, event.MouseInput.Y });
@@ -2419,20 +2540,24 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event, bool& stopPropagation)
 				default: break;
 			}
 		}
-		if(event.MouseInput.Event == irr::EMIE_LMOUSE_PRESSED_DOWN && mainGame->showingcard) {
+		if(event.MouseInput.Event == irr::EMIE_LMOUSE_PRESSED_DOWN) {
 			irr::gui::IGUIElement* root = mainGame->env->getRootGUIElement();
 			irr::gui::IGUIElement* elem = root->getElementFromPoint({ event.MouseInput.X, event.MouseInput.Y });
-			if(elem == mainGame->stName) {
-				auto path = mainGame->FindScript(epro::format(EPRO_TEXT("c{}.lua"), mainGame->showingcard));
-				if(path.empty()) {
-					auto cd = gDataManager->GetCardData(mainGame->showingcard);
-					if(cd && cd->IsInArtworkOffsetRange())
-						path = mainGame->FindScript(epro::format(EPRO_TEXT("c{}.lua"), cd->alias));
+			if(elem == mainGame->stCreditsLink) {
+				Utils::SystemOpen(EPRO_TEXT("https://www.youtube.com/@BlackTavernX/featured"), Utils::OPEN_URL);
+			} else if(mainGame->showingcard) {
+				if(elem == mainGame->stName) {
+					auto path = mainGame->FindScript(epro::format(EPRO_TEXT("c{}.lua"), mainGame->showingcard));
+					if(path.empty()) {
+						auto cd = gDataManager->GetCardData(mainGame->showingcard);
+						if(cd && cd->IsInArtworkOffsetRange())
+							path = mainGame->FindScript(epro::format(EPRO_TEXT("c{}.lua"), cd->alias));
+					}
+					if(path.size() && path != EPRO_TEXT("archives"))
+						Utils::SystemOpen(path, Utils::OPEN_FILE);
+				} else if(elem == mainGame->stPasscodeScope) {
+					Utils::OSOperator->copyToClipboard(epro::format(L"{}", mainGame->showingcard).data());
 				}
-				if(path.size() && path != EPRO_TEXT("archives"))
-					Utils::SystemOpen(path, Utils::OPEN_FILE);
-			} else if(elem == mainGame->stPasscodeScope) {
-				Utils::OSOperator->copyToClipboard(epro::format(L"{}", mainGame->showingcard).data());
 			}
 		}
 		break;

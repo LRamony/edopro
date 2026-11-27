@@ -1165,7 +1165,12 @@ void Game::HideElement(irr::gui::IGUIElement * win, bool set_action) {
 	fadingList.push_back(fu);
 }
 void Game::PopupElement(irr::gui::IGUIElement * element, int hideframe) {
-	element->getParent()->bringToFront(element);
+	auto* parent = element->getParent();
+	// Modal windows live inside a CGUIModalScreen wrapper; bring that wrapper to
+	// the front too, otherwise elements created later still draw above the popup.
+	if(parent && parent->getType() == irr::gui::EGUIET_MODAL_SCREEN && parent->getParent())
+		parent->getParent()->bringToFront(parent);
+	parent->bringToFront(element);
 	if(!is_building)
 		dField.panel = element;
 	const auto prevfocused = env->getFocus();
@@ -1393,6 +1398,7 @@ void Game::DrawDeckBd() {
 		int i = (card_position > 0) ? -1 : 0;
 		for(; i < 9 && (i + card_position) < (int)deckBuilder.results.size(); ++i) {
 			auto ptr = deckBuilder.results[i + card_position];
+			mainGame->imageManager.CheckCardImageHashOnce(ptr->code, imgType::ART);
 			if(deckBuilder.hovered_pos == 4 && deckBuilder.hovered_seq == i)
 				driver->draw2DRectangle(skin::DECK_WINDOW_HOVERED_CARD_RESULT_VAL, Resize(806, height_offset + 164 + i * 66, 1019, height_offset + 230 + i * 66), &rect);
 			DrawThumb(ptr, irr::core::vector2di(810, height_offset + 165 + i * 66), deckBuilder.filterList, false, &rect, draw_thumb);

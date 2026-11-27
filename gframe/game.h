@@ -139,6 +139,8 @@ struct info_panel_elements {
 	int infosExpanded; //0: not expanded, 1: expanded and to be shown as expanded, 2: expanded but not to be shown as expanded
 	irr::gui::IGUITabControl* wInfos;
 	irr::gui::IGUIStaticText* stName;
+	irr::gui::IGUIStaticText* stCreditsLabel;
+	irr::gui::IGUIStaticText* stCreditsLink;
 	irr::gui::IGUIStaticText* stInfo;
 	irr::gui::IGUIStaticText* stDataInfo;
 	irr::gui::IGUIStaticText* stSetName;
@@ -288,6 +290,9 @@ struct replay_panel_elements {
 	irr::gui::IGUICheckBox* chkYrp;
 	irr::gui::IGUIButton* btnLoadReplay;
 	irr::gui::IGUIButton* btnDeleteReplay;
+	irr::gui::IGUIButton* btnDeleteAllReplays;
+	irr::gui::IGUIButton* btnDeleteSelectedReplays;
+	irr::gui::IGUIButton* btnPlayNextReplay;
 	irr::gui::IGUIButton* btnRenameReplay;
 	irr::gui::IGUIButton* btnReplayCancel;
 	irr::gui::IGUIButton* btnExportDeck;
@@ -559,6 +564,8 @@ public:
 	void DrawThumb(const CardDataC* cp, irr::core::vector2di pos, LFList* lflist, bool drag = false, const irr::core::recti* cliprect = nullptr, bool loadimage = true);
 	void DrawDeckBd();
 	void SaveConfig();
+	void ApplyBgmFolder(const epro::path_string& path);
+	void UpdateBgmStatus();
 	void Suspend();
 	void Resume();
 	struct RepoGui {
@@ -577,9 +584,13 @@ public:
 	void LoadServers();
 	void ShowCardInfo(uint32_t code, bool resize = false, imgType type = imgType::ART, bool forcePersistent = false);
 	void RefreshCardInfoTextPositions();
+	void UpdateCreditsPosition();
 	void ClearCardInfo(int player = 0);
 	void SetPersistentCardInfo(uint32_t code, int player = 0);
 	void RestorePersistentCardInfo();
+	void ToggleCardInfoLock();
+	void UpdateCardLockKeyButton();
+	void ShowCardPopup(uint32_t code);
 	void AddChatMsg(epro::wstringview msg, int player, int type);
 	void AddChatMsg(epro::wstringview name, epro::wstringview msg, int type);
 	void AddLog(epro::wstringview msg, int param = 0);
@@ -711,12 +722,17 @@ public:
 	uint16_t extra_rules;
 	uint64_t duel_param;
 	uint32_t showingcard;
+	irr::gui::IGUIWindow* wCardPopup;
+	irr::gui::IGUIImage* imgCardPopup;
+	irr::gui::IGUIStaticText* stCardPopupText;
 	bool cardimagetextureloading;
 	float dpi_scale;
 	// Persistent card info
 	uint32_t persistentCardCode;
 	int persistentCardPlayer;
 	bool hasPersistentCard;
+	bool cardInfoLocked{ false };
+	bool waitingForCardLockKey{ false };
 
 
 	irr::core::dimension2d<irr::u32> window_size;

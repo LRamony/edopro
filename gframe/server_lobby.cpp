@@ -9,6 +9,7 @@
 #include <ICursorControl.h>
 #include <chrono>
 #include <algorithm>
+#include <mutex>
 #include "server_lobby.h"
 #include "utils.h"
 #include "data_manager.h"
@@ -34,9 +35,14 @@ std::atomic_bool ServerLobby::last_fetch_ok{ false };
 std::atomic_bool ServerLobby::quickMatchActive{ false };
 std::atomic_bool ServerLobby::quickMatchSession{ false };
 std::atomic_bool ServerLobby::quickMatchRestartPending{ false };
+std::atomic_bool ServerLobby::quickMatchRestartKeepDeadline{ false };
+std::atomic_bool ServerLobby::quickMatchKickDetected{ false };
 std::atomic<int> ServerLobby::quickMatchRole{ ServerLobby::QM_NONE };
 std::atomic_bool ServerLobby::quickMatchTypeChanged{ false };
 std::wstring ServerLobby::quickMatchStyle;
+std::wstring ServerLobby::quickMatchCurrentHost;
+std::wstring ServerLobby::quickMatchRejectedHost;
+static std::mutex quick_match_host_mutex;
 bool ServerLobby::quickMatchSearchNext = false;
 int ServerLobby::quickMatchTimeoutSeconds = 300;
 
@@ -115,8 +121,15 @@ bool ServerLobby::StartQuickMatch(const std::wstring& style, bool searchNext, in
 		mainGame->serverChoice->setSelected(0);
 	qmHomeServer = mainGame->serverChoice->getSelected();
 	quickMatchRestartPending = false;
+	quickMatchRestartKeepDeadline = false;
+	quickMatchKickDetected = false;
 	quickMatchSession = true;
 	quickMatchActive = true;
+	ClearRejectedHost();
+	{
+		std::lock_guard<std::mutex> lock(quick_match_host_mutex);
+		quickMatchCurrentHost.clear();
+	}
 	SetQuickMatchUi(true);
 	return true;
 }
@@ -125,11 +138,68 @@ void ServerLobby::CancelQuickMatch() {
 	quickMatchActive = false;
 	quickMatchSession = false;
 	quickMatchRestartPending = false;
+	quickMatchRestartKeepDeadline = false;
+	quickMatchKickDetected = false;
+	ClearRejectedHost();
+	{
+		std::lock_guard<std::mutex> lock(quick_match_host_mutex);
+		quickMatchCurrentHost.clear();
+	}
 	qmWaiting = false;
 	SetQuickMatchUi(false);
 }
 
-bool ServerLobby::JoinRoomDirect(uint32_t roomid) {
+void ServerLobby::ClearRejectedHost() {
+	std::lock_guard<std::mutex> lock(quick_match_host_mutex);
+	quickMatchRejectedHost.clear();
+}
+
+void ServerLobby::HandleQuickMatchMessage(epro::wstringview text) {
+	// Only react while quick match has put us in a room lobby.
+	if(!quickMatchSession || quickMatchRole == QM_NONE || !mainGame->dInfo.isInLobby)
+		return;
+	static constexpr const wchar_t* reject_messages[] = {
+		L"is a pre-release or unofficial spell and cannot be used in these settings.",
+		L"System: Unable to join. You were kicked from this room before.",
+		L"Conexão perdida",
+		L"is an OCG card and cannot be used in these settings",
+		L"This deck contains card types that are not allowed in the Main Deck",
+	};
+	const auto normalized = Utils::ToUpperNoAccents(text);
+	for(const auto message : reject_messages) {
+		if(normalized.find(Utils::ToUpperNoAccents(message).data()) != std::wstring::npos) {
+			{
+				std::lock_guard<std::mutex> lock(quick_match_host_mutex);
+				if(!quickMatchCurrentHost.empty())
+					quickMatchRejectedHost = quickMatchCurrentHost;
+			}
+			quickMatchKickDetected = true;
+			return;
+		}
+	}
+}
+
+void ServerLobby::RequestQuickMatchRestart(bool keep_deadline) {
+	if(!quickMatchSession)
+		return;
+	quickMatchRestartKeepDeadline = keep_deadline;
+	quickMatchRestartPending = true;
+}
+
+void ServerLobby::RestartQuickMatchSearch() {
+	// Keep qmDeadline untouched: the 5 minute search timer must not restart.
+	quickMatchRestartPending = false;
+	if(serversVector.empty()) {
+		quickMatchSession = false;
+		return;
+	}
+	qmNextRefresh = qm_clock::now();
+	qmWaiting = false;
+	quickMatchActive = true;
+	SetQuickMatchUi(true);
+}
+
+bool ServerLobby::JoinRoomDirect(uint32_t roomid, const std::wstring& hostName) {
 	mainGame->ebNickName->setText(mainGame->ebNickNameOnline->getText());
 	const auto selected = mainGame->serverChoice->getSelected();
 	if(selected < 0 || selected >= static_cast<int>(serversVector.size()))
@@ -145,6 +215,10 @@ bool ServerLobby::JoinRoomDirect(uint32_t roomid) {
 	qmWaiting = false;
 	quickMatchTypeChanged = false;
 	quickMatchRole = QM_GUEST;
+	{
+		std::lock_guard<std::mutex> lock(quick_match_host_mutex);
+		quickMatchCurrentHost = hostName;
+	}
 	SetQuickMatchUi(false);
 	mainGame->HideElement(mainGame->wRoomListPlaceholder);
 	return true;
@@ -188,8 +262,9 @@ void ServerLobby::UpdateQuickMatch() {
 	if(!quickMatchActive) {
 		// "Search Next": back at the room list after a finished match, search again
 		if(quickMatchRestartPending && quickMatchSession && mainGame->wRoomListPlaceholder->isVisible() && !is_refreshing) {
-			quickMatchRestartPending = false;
-			if(!StartQuickMatch(quickMatchStyle, quickMatchSearchNext, quickMatchTimeoutSeconds))
+			if(quickMatchRestartKeepDeadline.exchange(false))
+				RestartQuickMatchSearch();
+			else if(!StartQuickMatch(quickMatchStyle, quickMatchSearchNext, quickMatchTimeoutSeconds))
 				quickMatchSession = false;
 		}
 		return;
@@ -223,7 +298,13 @@ void ServerLobby::UpdateQuickMatch() {
 							break;
 						}
 					}
-					if(GetStyleFromBanlistName(banlist) == quickMatchStyle && JoinRoomDirect(room.id))
+					std::wstring host_name = room.players.empty() ? room.name : room.players.front();
+					{
+						std::lock_guard<std::mutex> lock(quick_match_host_mutex);
+						if(!quickMatchRejectedHost.empty() && host_name == quickMatchRejectedHost)
+							continue;
+					}
+					if(GetStyleFromBanlistName(banlist) == quickMatchStyle && JoinRoomDirect(room.id, host_name))
 						return true;
 				}
 				return false;

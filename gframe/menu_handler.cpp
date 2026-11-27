@@ -32,6 +32,8 @@
 
 namespace ygo {
 
+static std::vector<epro::path_string> selected_replays_to_delete;
+
 static void UpdateDeck() {
 	gGameConfig->lastdeck = mainGame->cbDeckSelect->getItem(mainGame->cbDeckSelect->getSelected());
 	const auto& deck = mainGame->deckBuilder.GetCurrentDeck();
@@ -89,15 +91,67 @@ static void LeaveHostPrepare() {
 	mainGame->wChat->setVisible(false);
 }
 
+namespace {
+using qm_lobby_clock = std::chrono::steady_clock;
+qm_lobby_clock::time_point qm_lobby_start;
+bool qm_lobby_timer_running = false;
+qm_lobby_clock::time_point qm_host_wait_start;
+int qm_host_wait_slot = -1;
+bool qm_host_start_pending = false;
+
+static void ClearQuickMatchHostWait() {
+	qm_host_wait_slot = -1;
+	qm_host_start_pending = false;
+	mainGame->stQuickMatchLobbyTimer->setVisible(false);
+}
+
+static void KickQuickMatchHostWait() {
+	if(qm_host_wait_slot < 0)
+		return;
+	CTOS_Kick csk;
+	csk.pos = static_cast<uint8_t>(qm_host_wait_slot);
+	DuelClient::SendPacketToServer(CTOS_HS_KICK, csk);
+	ClearQuickMatchHostWait();
+}
+}
+
+void ServerLobby::QuickMatchGuestEntered(int pos) {
+	if(quickMatchRole != QM_HOST || pos < 0 || pos >= mainGame->dInfo.team1 + mainGame->dInfo.team2
+	   || pos == mainGame->dInfo.player_type)
+		return;
+	qm_host_wait_slot = pos;
+	qm_host_wait_start = qm_lobby_clock::now();
+	qm_host_start_pending = false;
+}
+
+void ServerLobby::QuickMatchGuestLeft(int pos) {
+	if(pos == qm_host_wait_slot)
+		ClearQuickMatchHostWait();
+}
+
+void ServerLobby::QuickMatchDuelStarted() {
+	qm_lobby_timer_running = false;
+	ClearQuickMatchHostWait();
+}
+
 void ServerLobby::QuickMatchLeaveRoom() {
 	LeaveHostPrepare();
 }
 
+void ServerLobby::QuickMatchLeaveAndSearch(bool keep_deadline) {
+	qm_lobby_timer_running = false;
+	ClearQuickMatchHostWait();
+	quickMatchRole = QM_NONE;
+	quickMatchTypeChanged = false;
+	mainGame->stQuickMatchLobbyTimer->setVisible(false);
+	LeaveHostPrepare();
+	quickMatchRestartKeepDeadline = keep_deadline;
+	quickMatchRestartPending = true;
+}
+
 // called every frame: quick match behaviour while inside a room lobby
 void ServerLobby::QuickMatchLobbyTick() {
-	using clock = std::chrono::steady_clock;
-	static clock::time_point lobby_start;
-	static bool timer_running = false;
+	using clock = qm_lobby_clock;
 	if(quickMatchRole == QM_NONE) {
 		mainGame->stQuickMatchLobbyTimer->setVisible(false);
 		return;
@@ -108,33 +162,56 @@ void ServerLobby::QuickMatchLobbyTick() {
 		return;
 	}
 	if(!mainGame->dInfo.isInLobby) {
-		timer_running = false;
+		qm_lobby_timer_running = false;
 		mainGame->stQuickMatchLobbyTimer->setVisible(false);
 		return;
 	}
 	const auto now = clock::now();
-	if(!timer_running) {
-		timer_running = true;
-		lobby_start = now;
+	if(!qm_lobby_timer_running) {
+		qm_lobby_timer_running = true;
+		qm_lobby_start = now;
+	}
+	// A kick/error message was seen in chat or in a popup: leave without resetting the search timer.
+	if(quickMatchKickDetected.exchange(false)) {
+		QuickMatchLeaveAndSearch(true);
+		return;
 	}
 	// leave the room and go back to searching with the last "Play" settings
-	const auto leave_and_search = [&]() {
-		timer_running = false;
-		quickMatchRole = QM_NONE;
-		quickMatchTypeChanged = false;
-		mainGame->stQuickMatchLobbyTimer->setVisible(false);
-		LeaveHostPrepare();
-		quickMatchRestartPending = true;
-	};
+	const auto leave_and_search = [&]() { QuickMatchLeaveAndSearch(); };
 	if(quickMatchRole == QM_GUEST) {
-		const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - lobby_start).count();
-		const auto remaining = 30 - elapsed;
+		const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - qm_lobby_start).count();
+		const auto remaining = 10 - elapsed;
 		if(remaining <= 0) {
 			leave_and_search();
 			return;
 		}
 		mainGame->stQuickMatchLobbyTimer->setText(epro::format(L"00:{:02}", remaining).data());
 		mainGame->stQuickMatchLobbyTimer->setVisible(true);
+	} else if(quickMatchRole == QM_HOST) {
+		const auto self = mainGame->dInfo.player_type;
+		if(qm_host_start_pending && self >= 0 && self < mainGame->dInfo.team1 + mainGame->dInfo.team2
+		   && mainGame->chkHostPrepReady[self]->isChecked()) {
+			qm_host_start_pending = false;
+			ClearQuickMatchHostWait();
+			DuelClient::SendPacketToServer(CTOS_HS_START);
+			return;
+		}
+		if(qm_host_wait_slot < 0 || qm_host_wait_slot >= mainGame->dInfo.team1 + mainGame->dInfo.team2) {
+			mainGame->stQuickMatchLobbyTimer->setVisible(false);
+		} else if(mainGame->chkHostPrepReady[qm_host_wait_slot]->isChecked()) {
+			qm_host_start_pending = true;
+			mainGame->stQuickMatchLobbyTimer->setVisible(false);
+		} else {
+			const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - qm_host_wait_start).count();
+			const auto remaining = 10 - elapsed;
+			if(remaining <= 0) {
+				// The player didn't mark a deck/ready in time: kick them and keep the room open.
+				KickQuickMatchHostWait();
+				return;
+			}
+			mainGame->stQuickMatchLobbyTimer->setText(epro::format(L"00:{:02}", remaining).data());
+			mainGame->stQuickMatchLobbyTimer->setVisible(true);
+		}
 	} else {
 		mainGame->stQuickMatchLobbyTimer->setVisible(false);
 	}
@@ -155,7 +232,7 @@ void ServerLobby::QuickMatchLobbyTick() {
 		}
 	}
 	if(!SendHostPrepReady()) {
-		timer_running = false;
+		qm_lobby_timer_running = false;
 		quickMatchRole = QM_NONE;
 		quickMatchSession = false;
 		mainGame->stQuickMatchLobbyTimer->setVisible(false);
@@ -163,7 +240,7 @@ void ServerLobby::QuickMatchLobbyTick() {
 		mainGame->PopupMessage(L"No valid deck to play. Create or save a deck in the deck editor.");
 	}
 }
-static void LoadReplay() {
+void MenuHandler::LoadReplay() {
 	auto& replay = ReplayMode::cur_replay;
 	if(std::exchange(open_file, false)) {
 		bool res = replay.OpenReplay(open_file_name);
@@ -482,9 +559,13 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 				mainGame->stReplayInfo->setText(L"");
 				mainGame->btnLoadReplay->setEnabled(false);
 				mainGame->btnDeleteReplay->setEnabled(false);
+				mainGame->btnDeleteAllReplays->setEnabled(true);
+				mainGame->btnDeleteSelectedReplays->setEnabled(false);
+				mainGame->btnPlayNextReplay->setEnabled(false);
 				mainGame->btnRenameReplay->setEnabled(false);
 				mainGame->btnExportDeck->setEnabled(false);
 				mainGame->btnShareReplay->setEnabled(false);
+				ReplayMode::nextReplayPath.clear();
 				mainGame->ebRepStartTurn->setText(L"1");
 				mainGame->chkYrp->setChecked(false);
 				mainGame->chkYrp->setEnabled(false);
@@ -520,6 +601,36 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 				mainGame->PopupElement(mainGame->wQuery);
 				prev_operation = id;
 				prev_sel = sel;
+				break;
+			}
+			case BUTTON_PLAY_NEXT_REPLAY: {
+				int sel = mainGame->lstReplayList->getSelected();
+				if(sel == -1 || mainGame->lstReplayList->isDirectory(sel))
+					break;
+				ReplayMode::nextReplayPath = Utils::ToPathString(mainGame->lstReplayList->getListItem(sel, true));
+				mainGame->PopupMessage(L"Selected replay will be played after the current one.");
+				break;
+			}
+			case BUTTON_DELETE_SELECTED_REPLAYS: {
+				selected_replays_to_delete.clear();
+				for(const auto sel : mainGame->lstReplayList->getSelectedItems()) {
+					if(sel < 0 || mainGame->lstReplayList->isDirectory(static_cast<uint32_t>(sel)))
+						continue;
+					selected_replays_to_delete.push_back(Utils::ToPathString(mainGame->lstReplayList->getListItem(static_cast<uint32_t>(sel), true)));
+				}
+				if(selected_replays_to_delete.empty())
+					break;
+				std::lock_guard<epro::mutex> lock(mainGame->gMutex);
+				mainGame->stQMessage->setText(epro::format(L"Delete {} selected replays?", selected_replays_to_delete.size()).data());
+				mainGame->PopupElement(mainGame->wQuery);
+				prev_operation = id;
+				break;
+			}
+			case BUTTON_DELETE_ALL_REPLAYS: {
+				std::lock_guard<epro::mutex> lock(mainGame->gMutex);
+				mainGame->stQMessage->setText(L"Delete all replays?");
+				mainGame->PopupElement(mainGame->wQuery);
+				prev_operation = id;
 				break;
 			}
 			case BUTTON_RENAME_REPLAY: {
@@ -691,8 +802,28 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 				case BUTTON_DELETE_REPLAY: {
 					if(Replay::DeleteReplay(Utils::ToPathString(mainGame->lstReplayList->getListItem(prev_sel, true)))) {
 						mainGame->stReplayInfo->setText(L"");
+						mainGame->btnDeleteSelectedReplays->setEnabled(false);
 						mainGame->lstReplayList->refreshList();
 					}
+					break;
+				}
+				case BUTTON_DELETE_SELECTED_REPLAYS: {
+					for(const auto& file : selected_replays_to_delete)
+						Replay::DeleteReplay(file);
+					selected_replays_to_delete.clear();
+					ReplayMode::nextReplayPath.clear();
+					mainGame->stReplayInfo->setText(L"");
+					mainGame->btnDeleteSelectedReplays->setEnabled(false);
+					mainGame->lstReplayList->refreshList();
+					break;
+				}
+				case BUTTON_DELETE_ALL_REPLAYS: {
+					for(const auto& file : Utils::FindFiles(Replay::GetReplayFolder(), { EPRO_TEXT("yrp"), EPRO_TEXT("yrpx") }, 8))
+						Replay::DeleteReplay(Replay::GetReplayFilePath(file));
+					ReplayMode::nextReplayPath.clear();
+					mainGame->stReplayInfo->setText(L"");
+					mainGame->btnDeleteSelectedReplays->setEnabled(false);
+					mainGame->lstReplayList->refreshList();
 					break;
 				}
 				case BUTTON_DELETE_SINGLEPLAY: {
@@ -796,6 +927,8 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 				mainGame->stReplayInfo->setText(L"");
 				mainGame->btnLoadReplay->setEnabled(false);
 				mainGame->btnDeleteReplay->setEnabled(false);
+				mainGame->btnDeleteSelectedReplays->setEnabled(!mainGame->lstReplayList->getSelectedItems().empty());
+				mainGame->btnPlayNextReplay->setEnabled(false);
 				mainGame->btnRenameReplay->setEnabled(false);
 				mainGame->btnExportDeck->setEnabled(false);
 				mainGame->btnShareReplay->setEnabled(false);
@@ -813,6 +946,7 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 
 				bool can_be_played = replay.CanBePlayedInStreamedMode() || replay.CanBePlayedInOldMode();
 				mainGame->btnLoadReplay->setEnabled(can_be_played);
+				mainGame->btnPlayNextReplay->setEnabled(can_be_played);
 
 				mainGame->btnDeleteReplay->setEnabled(true);
 				mainGame->btnRenameReplay->setEnabled(true);

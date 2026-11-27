@@ -41,6 +41,7 @@ public:
 	downloadStatus GetDownloadStatus(uint32_t code, imgType type);
 	epro::path_stringview GetDownloadPath(uint32_t code, imgType type);
 	void AddToDownloadQueue(uint32_t code, imgType type);
+	void RemoveDownload(uint32_t code, imgType type);
 private:
 	struct downloadParam {
 		uint32_t code;

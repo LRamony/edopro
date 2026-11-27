@@ -110,7 +110,9 @@ std::shared_ptr<irr::IrrlichtDevice> GUIUtils::CreateDevice(GameConfig* configs)
 #endif
 #endif
 #if !EDOPRO_ANDROID
-	params.WindowSize = { (irr::u32)(1024 * configs->dpi_scale), (irr::u32)(640 * configs->dpi_scale) };
+	const irr::u32 default_width = configs->windowWidth ? configs->windowWidth : (irr::u32)(1024 * configs->dpi_scale);
+	const irr::u32 default_height = configs->windowHeight ? configs->windowHeight : (irr::u32)(640 * configs->dpi_scale);
+	params.WindowSize = { default_width, default_height };
 #else
 	params.PrivateData = porting::app_global;
 	params.Bits = 24;
@@ -174,7 +176,7 @@ std::shared_ptr<irr::IrrlichtDevice> GUIUtils::CreateDevice(GameConfig* configs)
 #endif
 #endif
 #if EDOPRO_WINDOWS
-	if(gGameConfig->windowStruct.size()) {
+	if(!gGameConfig->windowWidth && !gGameConfig->windowHeight && gGameConfig->windowStruct.size()) {
 		auto winstruct = base64_decode(gGameConfig->windowStruct);
 		if(winstruct.size() == sizeof(WINDOWPLACEMENT)) {
 			WINDOWPLACEMENT wp;
@@ -186,7 +188,7 @@ std::shared_ptr<irr::IrrlichtDevice> GUIUtils::CreateDevice(GameConfig* configs)
 		}
 	}
 #elif EDOPRO_MACOS
-	if(gGameConfig->windowStruct.size())
+	if(!gGameConfig->windowWidth && !gGameConfig->windowHeight && gGameConfig->windowStruct.size())
 		porting::setWindowRect(driver->getExposedVideoData().OpenGLOSX.Window, gGameConfig->windowStruct.data());
 #endif
 	device->getLogger()->setLogLevel(irr::ELL_ERROR);

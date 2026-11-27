@@ -11,7 +11,15 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h> // ShellExecute
+#include <shlobj.h> // folder picker
+#include <objbase.h>
 #include "utils_gui.h"
+
+static int CALLBACK FolderBrowseCallback(HWND hwnd, UINT msg, LPARAM, LPARAM data) {
+	if(msg == BFFM_INITIALIZED && data)
+		SendMessageW(hwnd, BFFM_SETSELECTIONW, TRUE, data);
+	return 0;
+}
 
 #ifdef _MSC_VER
 #pragma warning(push)
@@ -843,6 +851,38 @@ namespace ygo {
 				return porting::shareFile(arg);
 			return porting::shareFile(epro::format("{}/{}", GetWorkingDirectory(), arg));
 		}
+#endif
+	}
+
+	bool Utils::SelectFolderDialog(epro::path_stringview initial, epro::path_string& out) {
+#if EDOPRO_WINDOWS
+		const auto initial_path = Utils::ToUnicodeIfNeeded(initial);
+		wchar_t display[MAX_PATH]{};
+		BROWSEINFOW info{};
+		info.pszDisplayName = display;
+		info.lpszTitle = L"Selecione a pasta de musicas de fundo";
+		info.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+		info.lpfn = FolderBrowseCallback;
+		info.lParam = reinterpret_cast<LPARAM>(initial_path.c_str());
+		const HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+		const bool com_initialized = SUCCEEDED(hr);
+		PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&info);
+		bool success = false;
+		if(pidl) {
+			wchar_t path[MAX_PATH]{};
+			if(SHGetPathFromIDListW(pidl, path)) {
+				out = Utils::ToPathString(std::wstring(path));
+				success = true;
+			}
+			CoTaskMemFree(pidl);
+		}
+		if(com_initialized)
+			CoUninitialize();
+		return success;
+#else
+		(void)initial;
+		(void)out;
+		return false;
 #endif
 	}
 

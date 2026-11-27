@@ -69,21 +69,33 @@ public:
 	static std::atomic_bool quickMatchActive;         // currently searching
 	static std::atomic_bool quickMatchSession;        // a quick match was started and not cancelled by the user
 	static std::atomic_bool quickMatchRestartPending; // "Search Next": restart the search when back at the room list
+	static std::atomic_bool quickMatchRestartKeepDeadline; // restart without resetting the 5 minute search timer
+	static std::atomic_bool quickMatchKickDetected; // a kick/error message was seen in the room lobby
 	enum QuickMatchRole { QM_NONE = 0, QM_GUEST = 1, QM_HOST = 2 };
 	static std::atomic<int> quickMatchRole;           // role in the room the quick match put us in
 	static std::atomic_bool quickMatchTypeChanged;    // the server told us our slot in the room (STOC_TYPE_CHANGE)
 	static std::wstring quickMatchStyle;
+	static std::wstring quickMatchCurrentHost;
+	static std::wstring quickMatchRejectedHost;
+	static void ClearRejectedHost();
 	static bool quickMatchSearchNext;
 	static int quickMatchTimeoutSeconds;
 	static bool StartQuickMatch(const std::wstring& style, bool searchNext, int timeoutSeconds);
 	static void CancelQuickMatch();
 	static void UpdateQuickMatch();
 	static void SetQuickMatchUi(bool searching);
-	static bool JoinRoomDirect(uint32_t roomid);
+	static bool JoinRoomDirect(uint32_t roomid, const std::wstring& hostName = {});
 	static void HostQuickMatchRoom();
+	static void RestartQuickMatchSearch();
+	static void RequestQuickMatchRestart(bool keep_deadline = true);
+	static void HandleQuickMatchMessage(epro::wstringview text);
 	// defined in menu_handler.cpp (they reuse the room lobby buttons logic)
 	static void QuickMatchLobbyTick();
+	static void QuickMatchGuestEntered(int pos);
+	static void QuickMatchGuestLeft(int pos);
+	static void QuickMatchDuelStarted();
 	static void QuickMatchLeaveRoom();
+	static void QuickMatchLeaveAndSearch(bool keep_deadline = true);
 	static std::wstring GetStyleFromBanlistName(const std::wstring& banlistName);
 	static std::vector<std::wstring> GetAvailableStyles();
 };

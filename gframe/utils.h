@@ -165,6 +165,7 @@ namespace ygo {
 		};
 
 		static void SystemOpen(epro::path_stringview arg, OpenType type);
+		static bool SelectFolderDialog(epro::path_stringview initial, epro::path_string& out);
 
 		static void Reboot();
 

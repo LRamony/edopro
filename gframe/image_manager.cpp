@@ -11,8 +11,13 @@
 #include "game.h"
 #include "config.h"
 #include "fmt.h"
+#include "sha256.h"
 
 #define BASE_PATH EPRO_TEXT("./textures/")
+
+// Hardcoded hash of a known broken/placeholder card image. When it shows up in a duel
+// or in the deck editor, the file is removed and downloaded again once per session.
+static constexpr const char* const BAD_CARD_IMAGE_SHA256 = "98006ba718e11e48f0196b9f61a8f8999e51324a8cfe9aff11fdde65d3a3eb1c";
 
 namespace ygo {
 
@@ -85,14 +90,55 @@ irr::video::ITexture* ImageManager::loadTextureAnySize(epro::path_stringview tex
 		ret = driver->getTexture(epro::format(EPRO_TEXT("{}{}.jpg"), textures_path, texture_name).data());
 	return ret;
 }
+namespace {
+
+epro::path_string ResolveArtName(epro::path_stringview base, epro::path_stringview selected) {
+	if(selected.empty() || selected.size() <= base.size())
+		return epro::path_string{ base.data(), base.size() };
+	if(selected.substr(0, base.size()) != base)
+		return epro::path_string{ base.data(), base.size() };
+	for(size_t i = base.size(); i < selected.size(); ++i) {
+		if(selected[i] < EPRO_TEXT('0') || selected[i] > EPRO_TEXT('9'))
+			return epro::path_string{ base.data(), base.size() };
+	}
+	return epro::path_string{ selected.data(), selected.size() };
+}
+
+}
+
+std::vector<epro::path_string> ImageManager::GetTextureVariants(epro::path_stringview prefix) const {
+	std::vector<epro::path_string> result{ EPRO_TEXT("") };
+	for(const auto& file : Utils::FindFiles(textures_path, { EPRO_TEXT("png"), EPRO_TEXT("jpg") })) {
+		auto name = Utils::GetFileName(file);
+		if(name.size() <= prefix.size() || name.compare(0, prefix.size(), prefix.data(), prefix.size()) != 0)
+			continue;
+		bool numbered = true;
+		for(size_t i = prefix.size(); i < name.size(); ++i) {
+			if(name[i] < EPRO_TEXT('0') || name[i] > EPRO_TEXT('9')) {
+				numbered = false;
+				break;
+			}
+		}
+		if(numbered && std::find(result.begin(), result.end(), name) == result.end())
+			result.push_back(std::move(name));
+	}
+	std::sort(result.begin() + 1, result.end(), [](const auto& lhs, const auto& rhs) {
+		if(lhs.size() != rhs.size())
+			return lhs.size() < rhs.size();
+		return lhs < rhs;
+	});
+	return result;
+}
+
 bool ImageManager::Initial() {
 	timestamp_id = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 	textures_path = BASE_PATH;
 
-	tCover[0] = loadTextureFixedSize(EPRO_TEXT("cover"sv), CARD_IMG_WIDTH, CARD_IMG_HEIGHT);
+	const auto cover_name = ResolveArtName(EPRO_TEXT("cover"sv), gGameConfig->coverArt);
+	tCover[0] = loadTextureFixedSize(cover_name, CARD_IMG_WIDTH, CARD_IMG_HEIGHT);
 	ASSERT_TEXTURE_LOADED(tCover[0], "cover");
 
-	tCover[1] = loadTextureFixedSize(EPRO_TEXT("cover2"sv), CARD_IMG_WIDTH, CARD_IMG_HEIGHT);
+	tCover[1] = loadTextureFixedSize(cover_name, CARD_IMG_WIDTH, CARD_IMG_HEIGHT);
 	if(!tCover[1])
 		tCover[1] = tCover[0];
 
@@ -163,14 +209,14 @@ bool ImageManager::Initial() {
 	ASSERT_TEXTURE_LOADED(tHand[2], "f3");
 	ASSIGN_DEFAULT(tHand[2]);
 
-	tBackGround = loadTextureAnySize(EPRO_TEXT("bg"sv));
+	tBackGround = loadTextureAnySize(ResolveArtName(EPRO_TEXT("bg"sv), gGameConfig->fieldArt));
 	ASSERT_TEXTURE_LOADED(tBackGround, "bg");
 	ASSIGN_DEFAULT(tBackGround);
 
-	tBackGround_menu = loadTextureAnySize(EPRO_TEXT("bg_menu"sv));
+	tBackGround_menu = loadTextureAnySize(ResolveArtName(EPRO_TEXT("bg_menu"sv), gGameConfig->menuArt));
 	ASSIGN_DEFAULT(tBackGround_menu);
 
-	tBackGround_deck = loadTextureAnySize(EPRO_TEXT("bg_deck"sv));
+	tBackGround_deck = loadTextureAnySize(ResolveArtName(EPRO_TEXT("bg_deck"sv), gGameConfig->deckArt));
 	ASSIGN_DEFAULT(tBackGround_deck);
 
 	tBackGround_duel_topdown = loadTextureAnySize(EPRO_TEXT("bg_duel_topdown"sv));
@@ -301,9 +347,9 @@ void ImageManager::ChangeTextures(epro::path_stringview _path) {
 	REPLACE_TEXTURE_WITH_FIXED_SIZE(tHand[0], "f1", 89, 128);
 	REPLACE_TEXTURE_WITH_FIXED_SIZE(tHand[1], "f2", 89, 128);
 	REPLACE_TEXTURE_WITH_FIXED_SIZE(tHand[2], "f3", 89, 128);
-	REPLACE_TEXTURE_ANY_SIZE(tBackGround, "bg");
-	REPLACE_TEXTURE_ANY_SIZE(tBackGround_menu, "bg_menu");
-	REPLACE_TEXTURE_ANY_SIZE(tBackGround_deck, "bg_deck");
+	replaceTextureLoadingAnySize(tBackGround, def_tBackGround, ResolveArtName(EPRO_TEXT("bg"sv), gGameConfig->fieldArt));
+	replaceTextureLoadingAnySize(tBackGround_menu, def_tBackGround_menu, ResolveArtName(EPRO_TEXT("bg_menu"sv), gGameConfig->menuArt));
+	replaceTextureLoadingAnySize(tBackGround_deck, def_tBackGround_deck, ResolveArtName(EPRO_TEXT("bg_deck"sv), gGameConfig->deckArt));
 	REPLACE_TEXTURE_ANY_SIZE(tBackGround_duel_topdown, "bg_duel_topdown");
 	REPLACE_TEXTURE_ANY_SIZE(tField[0][0], "field2");
 	REPLACE_TEXTURE_ANY_SIZE(tFieldTransparent[0][0], "field-transparent2");
@@ -331,6 +377,12 @@ void ImageManager::ChangeTextures(epro::path_stringview _path) {
 #undef REPLACE_TEXTURE_WITH_FIXED_SIZE
 void ImageManager::ResetTextures() {
 	ChangeTextures(BASE_PATH);
+}
+void ImageManager::ReloadArtTextures() {
+	replaceTextureLoadingAnySize(tBackGround, def_tBackGround, ResolveArtName(EPRO_TEXT("bg"sv), gGameConfig->fieldArt));
+	replaceTextureLoadingAnySize(tBackGround_menu, def_tBackGround_menu, ResolveArtName(EPRO_TEXT("bg_menu"sv), gGameConfig->menuArt));
+	replaceTextureLoadingAnySize(tBackGround_deck, def_tBackGround_deck, ResolveArtName(EPRO_TEXT("bg_deck"sv), gGameConfig->deckArt));
+	RefreshCovers();
 }
 void ImageManager::SetDevice(irr::IrrlichtDevice* dev) {
 	device = dev;
@@ -365,6 +417,44 @@ void ImageManager::ClearTexture(bool resize) {
 	}
 	tFields.clear();
 }
+void ImageManager::ArmCardImageHashCheck() {
+	card_image_hash_check_armed = true;
+}
+
+void ImageManager::CheckCardImageHashOnce(uint32_t code, imgType type) {
+	if(!card_image_hash_check_armed.exchange(false) || !code)
+		return;
+	epro::path_string file;
+	const auto status = gImageDownloader->GetDownloadStatus(code, type);
+	if(status == ImageDownloader::downloadStatus::DOWNLOADED) {
+		const auto path = gImageDownloader->GetDownloadPath(code, type);
+		file.assign(path.data(), path.size());
+	} else if(status == ImageDownloader::downloadStatus::NONE) {
+		const auto& dirs = (type == imgType::ART) ? mainGame->pic_dirs : mainGame->cover_dirs;
+		for(const auto& dir : dirs) {
+			if(dir == EPRO_TEXT("archives"))
+				continue;
+			for(const auto extension : { EPRO_TEXT(".png"), EPRO_TEXT(".jpg") }) {
+				auto candidate = epro::format(EPRO_TEXT("{}{}{}"), dir, code, extension);
+				if(Utils::FileExists(candidate)) {
+					file = std::move(candidate);
+					break;
+				}
+			}
+			if(!file.empty())
+				break;
+		}
+	}
+	if(file.empty())
+		return;
+	if(epro::Sha256ToHex(epro::CalculateSha256File(file)) != BAD_CARD_IMAGE_SHA256)
+		return;
+	Utils::FileDelete(file);
+	gImageDownloader->RemoveDownload(code, type);
+	ClearTexture();
+	gImageDownloader->AddToDownloadQueue(code, type);
+}
+
 void ImageManager::RefreshCachedTextures() {
 	auto LoadTexture = [this](int index, texture_map& dest, auto& size, imgType type) {
 		auto& src = loaded_pics[index];
@@ -438,9 +528,10 @@ void ImageManager::RefreshCovers() {
 			return;
 		driver->removeTexture(std::exchange(texture, new_texture));
 	};
-	reloadTextureWithNewSizes(tCover[0], EPRO_TEXT("cover"sv));
+	const auto cover_name = ResolveArtName(EPRO_TEXT("cover"sv), gGameConfig->coverArt);
+	reloadTextureWithNewSizes(tCover[0], cover_name);
 	driver->removeTexture(std::exchange(tCover[1], nullptr));
-	reloadTextureWithNewSizes(tCover[1], EPRO_TEXT("cover2"sv));
+	reloadTextureWithNewSizes(tCover[1], cover_name);
 	if(!tCover[1])
 		tCover[1] = tCover[0];
 	reloadTextureWithNewSizes(tUnknown, EPRO_TEXT("unknown"sv));

@@ -157,6 +157,41 @@ const epro::path_string& Replay::GetReplayFolder() {
 epro::path_string Replay::GetReplayFilePath(epro::path_stringview filename) {
 	return Utils::NormalizePath(epro::format(EPRO_TEXT("{}/{}"), replay_folder, filename), false);
 }
+namespace {
+epro::path_string SanitizeAutoReplayPart(epro::path_stringview name) {
+	if(name.empty())
+		return {};
+	epro::path_string result{ name.data(), name.size() };
+	const epro::path_char invalid[] = EPRO_TEXT("\\/:*?\"<>|");
+	for(size_t i = 0; i < result.size(); ++i) {
+		for(size_t j = 0; invalid[j] != 0; ++j) {
+			if(result[i] == invalid[j]) {
+				result[i] = EPRO_TEXT('_');
+				break;
+			}
+		}
+		if(result[i] < 32)
+			result[i] = EPRO_TEXT('_');
+	}
+	return result;
+}
+}
+epro::path_string Replay::GetNextAutoReplayName(epro::path_stringview player1, epro::path_stringview player2) {
+	auto p1 = SanitizeAutoReplayPart(player1);
+	auto p2 = SanitizeAutoReplayPart(player2);
+	if(p1.empty())
+		p1 = EPRO_TEXT("Player1");
+	if(p2.empty())
+		p2 = EPRO_TEXT("Player2");
+	const auto baseName = epro::format(EPRO_TEXT("{} vs {}"), p1, p2);
+	for(int index = 1; index <= 9999; ++index) {
+		auto candidate = epro::format(EPRO_TEXT("{} {:02}"), baseName, index);
+		const auto path = GetReplayFilePath(epro::format(EPRO_TEXT("{}.yrpX"), candidate));
+		if(!Utils::FileExists(path))
+			return candidate;
+	}
+	return epro::format(EPRO_TEXT("{} {:02}"), baseName, 9999);
+}
 bool Replay::DeleteReplay(const epro::path_string& name) {
 	return Utils::FileDelete(name);
 }

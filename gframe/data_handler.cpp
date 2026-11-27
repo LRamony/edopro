@@ -156,6 +156,8 @@ DataHandler::DataHandler() {
 		sound_backend = configs->sound_backend;
 	}
 	sounds = std::make_unique<SoundManager>(configs->soundVolume / 100.0, configs->musicVolume / 100.0, configs->enablesound, configs->enablemusic, sound_backend);
+	sounds->SetBgmFolder(configs->customBgmPath);
+	sounds->SetRandomBgm(configs->randomBgm);
 	gitManager->ToggleReadOnly(cli_args[REPOS_READ_ONLY].enabled);
 	gitManager->LoadRepositoriesFromJson(configs->user_configs);
 	gitManager->LoadRepositoriesFromJson(configs->configs);

@@ -12,6 +12,8 @@ OPTION_TAGGED(int, ygo::GameConfig::MaxFPSConfig, maxFPS, 60)
 OPTION(bool, fullscreen, false)
 OPTION(bool, showConsole, false)
 OPTION(std::string, windowStruct, "")
+OPTION(uint32_t, windowWidth, 0)
+OPTION(uint32_t, windowHeight, 0)
 OPTION(uint8_t, antialias, 0)
 OPTION(uint32_t, coreLogOutput, ygo::CORE_LOG_TO_CHAT | ygo::CORE_LOG_TO_FILE)
 OPTION(std::wstring, nickname, L"Player")
@@ -114,6 +116,8 @@ OPTION(uint16_t, maxExtraDeckSize, 15)
 OPTION(uint16_t, minSideDeckSize, 0)
 OPTION(uint16_t, maxSideDeckSize, 15)
 OPTION(bool, persistentCardInfo, false)
+// Irrlicht EKEY_CODE used to lock the card info panel; default is KEY_OEM_7 ("'")
+OPTION(uint32_t, cardLockKey, 0xDE)
 OPTION(uint32_t, quickMatchTimeout, 300)
 OPTION(bool, quickMatchSearchNext, false)
 #if EDOPRO_ANDROID
@@ -122,6 +126,14 @@ OPTION(bool, native_mouse, false)
 #endif
 OPTION(bool, autoSaveReplay, false)
 OPTION(float, replaySpeed, 1.0f)
+// Numbered texture variants (bgN/coverN/bg_menuN/bg_deckN); empty means the default art.
+OPTION(epro::path_string, fieldArt, EPRO_TEXT(""))
+OPTION(epro::path_string, coverArt, EPRO_TEXT(""))
+OPTION(epro::path_string, menuArt, EPRO_TEXT(""))
+OPTION(epro::path_string, deckArt, EPRO_TEXT(""))
+// Custom background music folder. Empty uses ./sound/BGM.
+OPTION(epro::path_string, customBgmPath, EPRO_TEXT(""))
+OPTION(bool, randomBgm, true)
 
 // Translation system options
 OPTION(bool, translation_enabled, true)

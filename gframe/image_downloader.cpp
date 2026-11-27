@@ -242,6 +242,15 @@ void ImageDownloader::AddToDownloadQueue(uint32_t code, imgType type) {
 		cv.notify_one();
 	}
 }
+void ImageDownloader::RemoveDownload(uint32_t code, imgType type) {
+	if(type == imgType::THUMB)
+		type = imgType::ART;
+	std::lock_guard<epro::mutex> lck(pic_download);
+	auto& map = downloading_images[type];
+	auto it = map.find(code);
+	if(it != map.end() && it->second.status == downloadStatus::DOWNLOADED)
+		map.erase(it);
+}
 ImageDownloader::downloadStatus ImageDownloader::GetDownloadStatus(uint32_t code, imgType type) {
 	if(type == imgType::THUMB)
 		type = imgType::ART;

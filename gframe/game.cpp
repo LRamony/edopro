@@ -61,6 +61,42 @@ constexpr int CARD_IMG_WRAPPER_WIDTH = CARD_IMG_WIDTH + CARD_IMG_WRAPPER_H_PADDI
 constexpr int CARD_IMG_WRAPPER_HEIGHT = CARD_IMG_HEIGHT + CARD_IMG_WRAPPER_V_PADDING * 2;
 constexpr float CARD_IMG_WRAPPER_ASPECT_RATIO = ((float)CARD_IMG_WRAPPER_WIDTH) / ((float)CARD_IMG_WRAPPER_HEIGHT);
 
+constexpr const wchar_t* CREDITS_LABEL = L"Cr\u00e9ditos: ";
+constexpr const wchar_t* CREDITS_LINK = L"BlackTavernX";
+constexpr const wchar_t* CREDITS_TOOLTIP =
+	L"- Integramos o Yugipedia e ygoprodeck ao sistema de tradu\u00e7\u00e3o, adicionando\n"
+	L"  busca de imagens, cache e integra\u00e7\u00e3o com a API.\n"
+	L"- Adicionamos um temporizador de prepara\u00e7\u00e3o para o anfitri\u00e3o no lobby\n"
+	L"  de Quick Match e simplificamos essa funcionalidade, removendo op\u00e7\u00f5es\n"
+	L"  obsoletas e ajustando o tratamento de eventos.\n"
+	L"- Implementamos o lobby de servidores com suporte a Quick Match e\n"
+	L"  gerenciamento de salas.\n"
+	L"- Adicionamos controles de velocidade e configura\u00e7\u00f5es de replay, al\u00e9m\n"
+	L"  de salvamento autom\u00e1tico.\n"
+	L"- Aprimoramos a configura\u00e7\u00e3o de build com suporte ao vcpkg, filtros de\n"
+	L"  plataforma e vincula\u00e7\u00e3o manual para Debug e Release; tamb\u00e9m corrigimos\n"
+	L"  o tratamento de erros e habilitamos o miniaudio.\n"
+	L"- Corrigimos o encerramento do duelo solo para limpar os dados da carta\n"
+	L"  persistente.\n"
+	L"- No Quick Match, mensagens de carta n\u00e3o oficial, kick ou \"Conex\u00e3o perdida\"\n"
+	L"  fazem sair da sala e continuar a busca sem reiniciar os 5 minutos.\n"
+	L"- Reduzimos de 30 para 10 segundos o tempo que o guest fica na sala.\n"
+	L"- No replay: bot\u00f5es para apagar todos os replays e para selecionar um replay\n"
+	L"  e rodar em seguida ap\u00f3s o atual.\n"
+	L"- Verifica\u00e7\u00e3o \u00fanica do hash da imagem ao entrar na partida ou no editor de\n"
+	L"  deck, baixando novamente quando o hash conhecido \u00e9 encontrado.\n"
+	L"- Editor de deck: busca sempre pelo nome original em ingl\u00eAs, mantendo a\n"
+	L"  tradu\u00e7\u00e3o apenas para exibi\u00e7\u00e3o.\n"
+	L"- Tecla configur\u00e1vel (padr\u00e3o ') para travar/destravar a carta exibida \u00e0\n"
+	L"  esquerda.\n"
+	L"- Duplo clique na carta abre um popup com a arte \u00e0 esquerda e os efeitos \u00e0\n"
+	L"  direita.\n"
+	L"- Configura\u00e7\u00f5es de arte: variantes numeradas para campo (bgN), sleeve\n"
+	L"  (coverN), menu (bg_menuN) e editor de deck (bg_deckN), com bot\u00e3o para abrir\n"
+	L"  a pasta textures.\n"
+	L"- Configura\u00e7\u00f5es de som: pasta de m\u00fasicas de fundo substituindo a padr\u00e3o,\n"
+	L"  com caminho salvo, remo\u00e7\u00e3o e reprodu\u00e7\u00e3o aleat\u00f3ria.";
+
 uint16_t PRO_VERSION = 0x1354;
 
 namespace {
@@ -312,6 +348,21 @@ void Game::Initialize() {
 	imgCard->setImage(imageManager.tCover[0]);
 	imgCard->setScaleImage(true);
 	imgCard->setUseAlphaChannel(true);
+	//card details popup (double click on a card)
+	wCardPopup = env->addWindow(Scale(130, 60, 1130, 700), true, L"Card details");
+	wCardPopup->getCloseButton()->setVisible(false);
+	wCardPopup->setVisible(false);
+	imgCardPopup = env->addImage(Scale(20, 40, 20 + CARD_IMG_WIDTH * 2, 40 + CARD_IMG_HEIGHT * 2), wCardPopup);
+	imgCardPopup->setImage(imageManager.tCover[0]);
+	imgCardPopup->setScaleImage(true);
+	imgCardPopup->setUseAlphaChannel(true);
+	{
+		auto* text = irr::gui::CGUICustomText::addCustomText(L"", false, env, wCardPopup, -1, Scale(390, 40, 980, 570));
+		text->setWordWrap(true);
+		text->enableScrollBar();
+		stCardPopupText = text;
+	}
+	env->addButton(Scale(800, 580, 980, 615), wCardPopup, BUTTON_CARD_POPUP_CLOSE, L"Close");
 	//phase
 	wPhase = env->addStaticText(L"", Scale(480, 310, 855, 330));
 	wPhase->setVisible(false);
@@ -744,7 +795,7 @@ void Game::Initialize() {
 	for(int i=0;i<8;i++)
 		btnMark[i]->setIsPushButton(true);
 	//replay window
-	wReplay = env->addWindow(Scale(220, 100, 800, 520), false, gDataManager->GetSysString(1202).data());
+	wReplay = env->addWindow(Scale(220, 100, 800, 580), false, gDataManager->GetSysString(1202).data());
 	defaultStrings.emplace_back(wReplay, 1202);
 	wReplay->getCloseButton()->setVisible(false);
 	wReplay->setVisible(false);
@@ -752,6 +803,7 @@ void Game::Initialize() {
 	lstReplayList->setWorkingPath(Utils::ToUnicodeIfNeeded(Replay::GetReplayFolder()), true);
 	lstReplayList->addFilteredExtensions({L"yrp", L"yrpx"});
 	lstReplayList->setItemHeight(Scale(18));
+	lstReplayList->setMultiSelection(true);
 	btnLoadReplay = env->addButton(Scale(470, 355, 570, 380), wReplay, BUTTON_LOAD_REPLAY, gDataManager->GetSysString(1348).data());
 	defaultStrings.emplace_back(btnLoadReplay, 1348);
 	btnLoadReplay->setEnabled(false);
@@ -773,6 +825,11 @@ void Game::Initialize() {
 	btnShareReplay = env->addButton(Scale(360, 325, 460, 350), wReplay, BUTTON_SHARE_REPLAY, gDataManager->GetSysString(1378).data());
 	defaultStrings.emplace_back(btnShareReplay, 1378);
 	btnShareReplay->setEnabled(false);
+	btnPlayNextReplay = env->addButton(Scale(360, 415, 460, 440), wReplay, BUTTON_PLAY_NEXT_REPLAY, L"Play next");
+	btnPlayNextReplay->setEnabled(false);
+	btnDeleteAllReplays = env->addButton(Scale(470, 415, 570, 440), wReplay, BUTTON_DELETE_ALL_REPLAYS, L"Delete all");
+	btnDeleteSelectedReplays = env->addButton(Scale(360, 450, 460, 475), wReplay, BUTTON_DELETE_SELECTED_REPLAYS, L"Delete selected");
+	btnDeleteSelectedReplays->setEnabled(false);
 #if !EDOPRO_ANDROID
 	btnShareReplay->setVisible(false);
 #endif
@@ -1471,22 +1528,28 @@ void Game::PopulateTabSettingsWindow() {
 			name->setTextAutoScrolling(irr::gui::CGUICustomText::LEFT_TO_RIGHT_BOUNCING, 0, 1.0f, 0, 120, 300);
 			stName = name;
 		}
-		stInfo = irr::gui::CGUICustomText::addCustomText(L"", false, env, tabInfo, -1, Scale(15, 37, 287, 60));
+		stCreditsLabel = irr::gui::CGUICustomText::addCustomText(CREDITS_LABEL, false, env, tabInfo, -1, Scale(10, 33, 100, 49));
+		stCreditsLabel->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
+		stCreditsLink = irr::gui::CGUICustomText::addCustomText(CREDITS_LINK, false, env, tabInfo, -1, Scale(100, 33, 190, 49));
+		stCreditsLink->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
+		stCreditsLink->setOverrideColor(irr::video::SColor(255, 255, 0, 0));
+		stCreditsLink->setToolTipText(CREDITS_TOOLTIP);
+		stInfo = irr::gui::CGUICustomText::addCustomText(L"", false, env, tabInfo, -1, Scale(15, 51, 287, 74));
 		stInfo->setWordWrap(true);
 		stInfo->setOverrideColor(skin::CARDINFO_TYPES_COLOR_VAL);
-		stDataInfo = irr::gui::CGUICustomText::addCustomText(L"", false, env, tabInfo, -1, Scale(15, 60, 287, 83));
+		stDataInfo = irr::gui::CGUICustomText::addCustomText(L"", false, env, tabInfo, -1, Scale(15, 74, 287, 97));
 		stDataInfo->setWordWrap(true);
 		stDataInfo->setOverrideColor(skin::CARDINFO_STATS_COLOR_VAL);
-		stSetName = irr::gui::CGUICustomText::addCustomText(L"", false, env, tabInfo, -1, Scale(15, 83, 287, 106));
+		stSetName = irr::gui::CGUICustomText::addCustomText(L"", false, env, tabInfo, -1, Scale(15, 97, 287, 120));
 		stSetName->setWordWrap(true);
 		stSetName->setOverrideColor(skin::CARDINFO_ARCHETYPE_TEXT_COLOR_VAL);
 		stSetName->setVisible(!gGameConfig->chkHideSetname);
-		stPasscodeScope = irr::gui::CGUICustomText::addCustomText(L"", false, env, tabInfo, -1, Scale(15, 106, 287, 129));
+		stPasscodeScope = irr::gui::CGUICustomText::addCustomText(L"", false, env, tabInfo, -1, Scale(15, 120, 287, 143));
 		stPasscodeScope->setWordWrap(true);
 		stPasscodeScope->setOverrideColor(skin::CARDINFO_PASSCODE_SCOPE_TEXT_COLOR_VAL);
 		stPasscodeScope->setVisible(!gGameConfig->hidePasscodeScope);
 		{
-			auto text = irr::gui::CGUICustomText::addCustomText(L"", false, env, tabInfo, -1, Scale(15, 129, 287, 324));
+			auto text = irr::gui::CGUICustomText::addCustomText(L"", false, env, tabInfo, -1, Scale(15, 143, 287, 324));
 			text->enableScrollBar();
 			stText = text;
 		}
@@ -1669,6 +1732,28 @@ void Game::PopulateSettingsWindow() {
 			IncrementXorY();
 		}
 		{
+			const auto add_art_combo = [&](irr::gui::IGUIComboBox*& combo, epro::path_stringview prefix,
+										   const epro::path_string& current, int id, const wchar_t* label) {
+				env->addStaticText(label, GetCurrentRectWithXOffset(15, 120), false, true, sPanel);
+				combo = AddComboBox(env, GetCurrentRectWithXOffset(125, 320), sPanel, id);
+				int selected = 0;
+				int index = 0;
+				for(const auto& name : imageManager.GetTextureVariants(prefix)) {
+					combo->addItem(name.empty() ? L"Default" : name.data());
+					if(name == current)
+						selected = index;
+					++index;
+				}
+				combo->setSelected(selected);
+				IncrementXorY();
+			};
+			add_art_combo(gSettings.cbFieldArt, EPRO_TEXT("bg"sv), gGameConfig->fieldArt, COMBOBOX_FIELD_ART, L"Campo:");
+			add_art_combo(gSettings.cbCoverArt, EPRO_TEXT("cover"sv), gGameConfig->coverArt, COMBOBOX_COVER_ART, L"Sleeve:");
+			add_art_combo(gSettings.cbMenuArt, EPRO_TEXT("bg_menu"sv), gGameConfig->menuArt, COMBOBOX_MENU_ART, L"Menu:");
+			add_art_combo(gSettings.cbDeckArt, EPRO_TEXT("bg_deck"sv), gGameConfig->deckArt, COMBOBOX_DECK_ART, L"Editor de deck:");
+			gSettings.btnOpenTextures = env->addButton(GetNextRect(), sPanel, BUTTON_OPEN_TEXTURES, L"Open textures folder");
+		}
+		{
 			gSettings.stCurrentLocale = env->addStaticText(gDataManager->GetSysString(2067).data(), GetCurrentRectWithXOffset(15, 90), false, true, sPanel);
 			defaultStrings.emplace_back(gSettings.stCurrentLocale, 2067);
 			PopulateLocales();
@@ -1700,6 +1785,8 @@ void Game::PopulateSettingsWindow() {
 		
 		gSettings.btnReloadSkin = env->addButton(GetNextRect(), sPanel, BUTTON_RELOAD_SKIN, gDataManager->GetSysString(2066).data());
 		defaultStrings.emplace_back(gSettings.btnReloadSkin, 2066);
+		gSettings.btnCardLockKey = env->addButton(GetNextRect(), sPanel, BUTTON_CARD_LOCK_KEY, L"");
+		UpdateCardLockKeyButton();
 		{
 			gSettings.stDpiScale = env->addStaticText(gDataManager->GetSysString(2070).data(), GetCurrentRectWithXOffset(15, 90), false, false, sPanel);
 			defaultStrings.emplace_back(gSettings.stDpiScale, 2070);
@@ -1854,6 +1941,24 @@ void Game::PopulateSettingsWindow() {
 		}
 		gSettings.chkLoopMusic = env->addCheckBox(gGameConfig->loopMusic, GetNextRect(), sPanel, CHECKBOX_LOOP_MUSIC, gDataManager->GetSysString(2079).data());
 		defaultStrings.emplace_back(gSettings.chkLoopMusic, 2079);
+		gSettings.chkRandomBgm = env->addCheckBox(gGameConfig->randomBgm, GetNextRect(), sPanel, CHECKBOX_RANDOM_BGM, L"Random background music");
+		IncrementXorY();
+		{
+			env->addStaticText(L"BGM folder:", GetCurrentRectWithXOffset(15, 95), false, true, sPanel);
+			gSettings.ebBgmFolder = env->addEditBox(Utils::ToUnicodeIfNeeded(gGameConfig->customBgmPath).data(), GetCurrentRectWithXOffset(100, 320), true, sPanel, EDITBOX_BGM_FOLDER);
+			IncrementXorY();
+		}
+		{
+			env->addButton(GetCurrentRectWithXOffset(15, 110), sPanel, BUTTON_BROWSE_BGM, L"Browse...");
+			env->addButton(GetCurrentRectWithXOffset(115, 210), sPanel, BUTTON_APPLY_BGM, L"Apply");
+			env->addButton(GetCurrentRectWithXOffset(215, 315), sPanel, BUTTON_REMOVE_BGM, L"Remove");
+			IncrementXorY();
+		}
+		{
+			gSettings.stBgmStatus = env->addStaticText(L"", GetCurrentRectWithXOffset(15, 320), false, false, sPanel);
+			UpdateBgmStatus();
+			IncrementXorY();
+		}
 		gSettings.stNoAudioBackend = env->addStaticText(gDataManager->GetSysString(2058).data(), GetCurrentRectWithXOffset(15, 320), false, true, sPanel);
 		defaultStrings.emplace_back(gSettings.stNoAudioBackend, 2058);
 		gSettings.stNoAudioBackend->setVisible(false);
@@ -1928,6 +2033,41 @@ void Game::PopulateSettingsWindow() {
 		gSettings.chkShowConsole->setChecked(false);
 		gSettings.chkShowConsole->setEnabled(false);
 #endif
+		{
+			gSettings.stStartupResolution = env->addStaticText(L"Resolu\u00e7\u00e3o inicial:", GetCurrentRectWithXOffset(15, 130), false, true, sPanel);
+			gSettings.cbStartupResolution = AddComboBox(env, GetCurrentRectWithXOffset(135, 235), sPanel, COMBOBOX_STARTUP_RESOLUTION);
+			gSettings.cbStartupResolution->addItem(L"Autom\u00e1tico (escala)", 0);
+			struct ResolutionOption {
+				const wchar_t* text;
+				uint32_t width;
+				uint32_t height;
+			};
+			static constexpr ResolutionOption resolution_options[] = {
+				{ L"1024 x 640", 1024, 640 },
+				{ L"1280 x 720", 1280, 720 },
+				{ L"1366 x 768", 1366, 768 },
+				{ L"1600 x 900", 1600, 900 },
+				{ L"1920 x 1080", 1920, 1080 },
+			};
+			int selected_resolution = 0;
+			bool found_resolution = gGameConfig->windowWidth == 0 && gGameConfig->windowHeight == 0;
+			for(const auto& option : resolution_options) {
+				const int index = gSettings.cbStartupResolution->addItem(
+					option.text, static_cast<int>((option.width << 16) | option.height));
+				if(gGameConfig->windowWidth == option.width && gGameConfig->windowHeight == option.height) {
+					selected_resolution = index;
+					found_resolution = true;
+				}
+			}
+			if(!found_resolution && gGameConfig->windowWidth && gGameConfig->windowHeight) {
+				const int index = gSettings.cbStartupResolution->addItem(
+					epro::format(L"Personalizada ({} x {})", gGameConfig->windowWidth, gGameConfig->windowHeight).data(),
+					static_cast<int>((gGameConfig->windowWidth << 16) | gGameConfig->windowHeight));
+				selected_resolution = index;
+			}
+			gSettings.cbStartupResolution->setSelected(selected_resolution);
+			IncrementXorY();
+		}
 		{
 			gSettings.stCoreLogOutput = env->addStaticText(gDataManager->GetSysString(1998).data(), GetCurrentRectWithXOffset(15, 105), false, true, sPanel);
 			defaultStrings.emplace_back(gSettings.stCoreLogOutput, 1998);
@@ -2216,6 +2356,14 @@ bool Game::MainLoop() {
 		wBtnSettings->setVisible(!(is_building || is_siding || dInfo.isInDuel || open_file));
 		DrawGUI();
 		DrawSpec();
+		// DrawSpec paints directly on the driver after the GUI, so redraw the locked
+		// card and the card popup last to keep them above cards, animations and buttons.
+		if(cardInfoLocked && wCardImg && wCardImg->isVisible())
+			wCardImg->draw();
+		if(wCardPopup && wCardPopup->isVisible()) {
+			if(auto* modal = wCardPopup->getParent())
+				modal->draw();
+		}
 		if(cardimagetextureloading) {
 			ShowCardInfo(showingcard);
 		}
@@ -2590,6 +2738,21 @@ void Game::RefreshReplay() {
 void Game::RefreshSingleplay() {
 	lstSinglePlayList->resetPath();
 }
+void Game::UpdateBgmStatus() {
+	if(!gSettings.stBgmStatus)
+		return;
+	const size_t count = gSoundManager ? gSoundManager->GetBgmCount() : 0;
+	gSettings.stBgmStatus->setText(epro::format(L"M\u00fasicas encontradas: {}", count).data());
+}
+void Game::ApplyBgmFolder(const epro::path_string& path) {
+	gGameConfig->customBgmPath = path;
+	if(gSoundManager)
+		gSoundManager->SetBgmFolder(path);
+	SaveConfig();
+	UpdateBgmStatus();
+	if(!path.empty() && gSoundManager && gSoundManager->GetBgmCount() == 0)
+		PopupMessage(L"Nenhuma m\u00fasica encontrada nesta pasta.");
+}
 template<typename T>
 inline void TrySaveInt(T& dest, const irr::gui::IGUIElement* src) {
 	try {
@@ -2617,7 +2780,16 @@ void Game::SaveConfig() {
 	TrySaveInt(gGameConfig->minSideDeckSize, ebSideMin);
 	TrySaveInt(gGameConfig->maxSideDeckSize, ebSideMax);
 	TrySaveInt(gGameConfig->antialias, gSettings.ebAntiAlias);
+	try {
+		long scale = std::stol(gSettings.ebDpiScale->getText());
+		if(scale < 50)
+			scale = 50;
+		else if(scale > 300)
+			scale = 300;
+		gGameConfig->dpi_scale = static_cast<float>(scale) / 100.0f;
+	} catch(...) {}
 	gGameConfig->showConsole = gSettings.chkShowConsole->isChecked();
+	gGameConfig->customBgmPath = Utils::ToPathString(std::wstring(gSettings.ebBgmFolder->getText()));
 	gGameConfig->relayDuel = btnRelayMode->isPressed();
 	gGameConfig->noCheckDeckContent = chkNoCheckDeckContent->isChecked();
 	gGameConfig->noCheckDeckSize = chkNoCheckDeckSize->isChecked();
@@ -2887,13 +3059,45 @@ void Game::SetPersistentCardInfo(uint32_t code, int player) {
 }
 
 void Game::RestorePersistentCardInfo() {
-	if(!gGameConfig->persistentCardInfo || !hasPersistentCard || persistentCardCode == 0)
+	if((!gGameConfig->persistentCardInfo && !cardInfoLocked) || !hasPersistentCard || persistentCardCode == 0)
 		return;
 	ShowCardInfo(persistentCardCode, false, imgType::ART, true);
 }
 
+void Game::UpdateCardLockKeyButton() {
+	if(!gSettings.btnCardLockKey)
+		return;
+	if(gGameConfig->cardLockKey == 0xDE)
+		gSettings.btnCardLockKey->setText(L"Lock card key: '");
+	else
+		gSettings.btnCardLockKey->setText(epro::format(L"Lock card key: {:02X}", gGameConfig->cardLockKey).data());
+}
+
+void Game::ToggleCardInfoLock() {
+	if(cardInfoLocked) {
+		cardInfoLocked = false;
+		hasPersistentCard = false;
+		persistentCardCode = 0;
+		persistentCardPlayer = 0;
+		ClearCardInfo();
+		showingcard = 0;
+		return;
+	}
+	if(!showingcard)
+		return;
+	cardInfoLocked = true;
+	persistentCardCode = showingcard;
+	persistentCardPlayer = 0;
+	hasPersistentCard = true;
+	if(env && wCardImg)
+		env->getRootGUIElement()->bringToFront(wCardImg);
+	ShowCardInfo(showingcard, false, imgType::ART, true);
+}
+
 void Game::ShowCardInfo(uint32_t code, bool resize, imgType type, bool forcePersistent) {
 	static auto prevtype = imgType::ART;
+	if(cardInfoLocked && !forcePersistent && code != persistentCardCode)
+		return;
 	if(gGameConfig->persistentCardInfo && !forcePersistent && code != 0) {
 		// When hovering over a different card temporarily, we still want to show it now
 		// but remember to restore persistent after? The requirement says "when cursor passes over another card, allow its info to be displayed temporarily... when cursor leaves, restore to persistent"
@@ -2914,7 +3118,7 @@ void Game::ShowCardInfo(uint32_t code, bool resize, imgType type, bool forcePers
 		stText->setRelativePosition(widthRect);
 	}
 	if(code == 0) {
-		if(gGameConfig->persistentCardInfo && hasPersistentCard) {
+		if((gGameConfig->persistentCardInfo || cardInfoLocked) && hasPersistentCard) {
 			RestorePersistentCardInfo();
 			return;
 		}
@@ -2952,6 +3156,7 @@ void Game::ShowCardInfo(uint32_t code, bool resize, imgType type, bool forcePers
 		}
 		only_texture = only_texture || !resize;
 	}
+	imageManager.CheckCardImageHashOnce(code, type);
 	int shouldrefresh = -1;
 	auto img = imageManager.GetTextureCard(code, resize ? prevtype : type, false, true, &shouldrefresh);
 	cardimagetextureloading = false;
@@ -3026,10 +3231,41 @@ void Game::ShowCardInfo(uint32_t code, bool resize, imgType type, bool forcePers
 	else
 		stText->setText(gDataManager->GetText(code).data());
 }
+void Game::ShowCardPopup(uint32_t code) {
+	if(!code)
+		return;
+	imgCardPopup->setImage(imageManager.GetTextureCard(code, imgType::ART, false, true));
+	std::wstring text;
+	if(gTranslationManager) {
+		const auto locale = Utils::ToUTF8IfNeeded(gGameConfig->locale);
+		if(!locale.empty() && locale != "en" && locale != "English") {
+			const auto translation = gTranslationManager->GetTranslation(code, locale);
+			if(translation && !translation->desc.empty())
+				text = BufferIO::DecodeUTF8(translation->desc);
+		}
+	}
+	if(text.empty())
+		text = gDataManager->GetText(code).data();
+	stCardPopupText->setText(text.data());
+	wCardPopup->setText(epro::format(L"{} - {}", gDataManager->GetName(code), code).data());
+	PopupElement(wCardPopup);
+}
+void Game::UpdateCreditsPosition() {
+	const int left = Scale(10);
+	const int right = Scale(287 * window_scale.X);
+	const int top = Scale(33);
+	const int height = std::max(stCreditsLabel->getTextHeight(), stCreditsLink->getTextHeight());
+	const int labelWidth = stCreditsLabel->getTextWidth();
+	const int linkWidth = stCreditsLink->getTextWidth();
+	int x = left + (right - left - labelWidth - linkWidth) / 2;
+	stCreditsLabel->setRelativePosition(irr::core::recti(x, top, x + labelWidth, top + height));
+	x += labelWidth;
+	stCreditsLink->setRelativePosition(irr::core::recti(x, top, x + linkWidth, top + height));
+}
 void Game::RefreshCardInfoTextPositions() {
 	const int xLeft = Scale(15);
 	const int xRight = Scale(287 * window_scale.X);
-	int offset = Scale(37);
+	int offset = Scale(33) + std::max(stCreditsLabel->getTextHeight(), stCreditsLink->getTextHeight()) + Scale(2);
 	auto offsetIfVisibleWithContent = [&](irr::gui::IGUIStaticText* st) {
 		if (st->isVisible() && wcscmp(st->getText(), L"")) {
 			st->setRelativePosition(irr::core::recti(xLeft, offset, xRight, offset + st->getTextHeight()));
@@ -3043,7 +3279,7 @@ void Game::RefreshCardInfoTextPositions() {
 	stText->setRelativePosition(irr::core::recti(xLeft, offset, xRight, stText->getParent()->getAbsolutePosition().getHeight() - Scale(1)));
 }
 void Game::ClearCardInfo(int player) {
-	if(gGameConfig->persistentCardInfo && hasPersistentCard) {
+	if((gGameConfig->persistentCardInfo || cardInfoLocked) && hasPersistentCard) {
 		RestorePersistentCardInfo();
 		return;
 	}
@@ -3058,6 +3294,7 @@ void Game::ClearCardInfo(int player) {
 	showingcard = 0;
 }
 void Game::AddChatMsg(epro::wstringview msg, int player, int type) {
+	ServerLobby::HandleQuickMatchMessage(msg);
 	for(int i = 7; i > 0; --i) {
 		chatMsg[i].swap(chatMsg[i - 1]);
 		chatTiming[i] = chatTiming[i - 1];
@@ -3093,6 +3330,7 @@ void Game::AddChatMsg(epro::wstringview msg, int player, int type) {
 	lstChat->addItem(chatMsg[0].data());
 }
 void Game::AddChatMsg(epro::wstringview name, epro::wstringview msg, int type) {
+	ServerLobby::HandleQuickMatchMessage(msg);
 	for(int i = 7; i > 0; --i) {
 		chatMsg[i].swap(chatMsg[i - 1]);
 		chatTiming[i] = chatTiming[i - 1];
@@ -3152,6 +3390,7 @@ void Game::ClearTextures() {
 	hasPersistentCard = false;
 	persistentCardCode = 0;
 	persistentCardPlayer = 0;
+	cardInfoLocked = false;
 }
 void Game::CloseDuelWindow() {
 	for(auto wit = fadingList.begin(); wit != fadingList.end(); ++wit) {
@@ -3209,10 +3448,12 @@ void Game::CloseDuelWindow() {
 	hasPersistentCard = false;
 	persistentCardCode = 0;
 	persistentCardPlayer = 0;
+	cardInfoLocked = false;
 	closeDuelWindow = false;
 	closeDoneSignal.Set();
 }
 void Game::PopupMessage(epro::wstringview text, epro::wstringview caption) {
+	ServerLobby::HandleQuickMatchMessage(text);
 	std::lock_guard<epro::mutex> lock(popupCheck);
 	queued_msg = text.data();
 	queued_caption = caption.data();
@@ -3847,7 +4088,7 @@ void Game::OnResize() {
 		wHostPrepareL->setRelativePosition(ResizeWin(70, 120, 270, 440));
 	}
 	wRules->setRelativePosition(ResizeWin(630, 100, 1000, 310));
-	wReplay->setRelativePosition(ResizeWin(220, 100, 800, 520));
+	wReplay->setRelativePosition(ResizeWin(220, 100, 800, 580));
 	wSinglePlay->setRelativePosition(ResizeWin(220, 100, 800, 520));
 	gBot.window->setRelativePosition(irr::core::vector2di(wHostPrepare->getAbsolutePosition().LowerRightCorner.X, wHostPrepare->getAbsolutePosition().UpperLeftCorner.Y));
 
@@ -3872,6 +4113,7 @@ void Game::OnResize() {
 		window.second.history_button2->setRelativePosition(irr::core::recti(ResizeX(200), 5, ResizeX(300 - 5), Scale(20 + 10)));
 	}
 	stName->setRelativePosition(Scale(10, 10, 287 * window_scale.X, 32));
+	UpdateCreditsPosition();
 
 	auto clearSize = Resize(160, 300 - Scale(7), 260, 325 - Scale(7));
 	auto expandSize = Resize(40, 300 - Scale(7), 140, 325 - Scale(7));

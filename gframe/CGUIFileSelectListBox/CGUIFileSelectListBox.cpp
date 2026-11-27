@@ -25,7 +25,9 @@ CGUIFileSelectListBox::CGUIFileSelectListBox(IGUIEnvironment* environment, IGUIE
 											 bool drawBack, bool moveOverSelect)
 	: IGUIListBox(environment, parent, id, rectangle),
 	basePath {}, curRelPath{}, filter(0),
-	Selected(-1), ItemHeight(0), ItemHeightOverride(0), TotalItemHeight(0),
+	Selected(-1), SelectedItems{}, SelectionAnchor(-1), MultiSelection(false),
+	MultiToggleClick(false), MultiRangeClick(false),
+	ItemHeight(0), ItemHeightOverride(0), TotalItemHeight(0),
 	ItemsIconWidth(0), Font(0), IconBank(0), ScrollBar(0), selectTime(0),
 	LastKeyTime(0), Selecting(false), TotalFolders(0), BaseIsRoot(false), DrawBack(drawBack),
 	MoveOverSelect(moveOverSelect), AutoScroll(true), HighlightWhenNotFocused(true),
@@ -142,6 +144,8 @@ void CGUIFileSelectListBox::clear() {
 	Items.clear();
 	ItemsIconWidth = 0;
 	Selected = -1;
+	SelectedItems.clear();
+	SelectionAnchor = -1;
 
 	if(ScrollBar)
 		ScrollBar->setPos(0);
@@ -195,9 +199,61 @@ void CGUIFileSelectListBox::setSelected(s32 id) {
 	else
 		Selected = id;
 
+	SetSelection(Selected);
 	selectTime = ygo::Utils::irrTimer->getTime();
 
 	recalculateScrollPos();
+}
+
+void CGUIFileSelectListBox::setMultiSelection(bool multi) {
+	MultiSelection = multi;
+	SelectedItems.clear();
+	SelectionAnchor = -1;
+	if(multi && Selected >= 0)
+		SetSelection(Selected);
+}
+
+std::vector<s32> CGUIFileSelectListBox::getSelectedItems() const {
+	std::vector<s32> items;
+	for(auto index : SelectedItems) {
+		if(index >= TotalFolders)
+			items.push_back(index - TotalFolders);
+	}
+	return items;
+}
+
+bool CGUIFileSelectListBox::isItemSelected(u32 index) const {
+	return IsItemSelected(static_cast<s32>(index) + TotalFolders);
+}
+
+bool CGUIFileSelectListBox::IsItemSelected(s32 index) const {
+	return std::find(SelectedItems.begin(), SelectedItems.end(), index) != SelectedItems.end();
+}
+
+void CGUIFileSelectListBox::SetSelection(s32 id, bool additive, bool range, s32 rangeAnchor) {
+	if(!MultiSelection || (!additive && !range)) {
+		SelectedItems.clear();
+		if(id >= 0)
+			SelectedItems.push_back(id);
+		SelectionAnchor = id;
+		return;
+	}
+	if(range) {
+		const s32 anchor = rangeAnchor >= 0 ? rangeAnchor : SelectionAnchor;
+		SelectedItems.clear();
+		if(anchor >= 0 && id >= 0) {
+			for(s32 i = std::min(anchor, id); i <= std::max(anchor, id); ++i) {
+				if(i >= 0 && i < static_cast<s32>(Items.size()))
+					SelectedItems.push_back(i);
+			}
+		}
+		return;
+	}
+	auto it = std::find(SelectedItems.begin(), SelectedItems.end(), id);
+	if(it != SelectedItems.end())
+		SelectedItems.erase(it);
+	else if(id >= 0)
+		SelectedItems.push_back(id);
 }
 
 //! sets the selected item. Set this to -1 if no item should be selected
@@ -255,6 +311,7 @@ bool CGUIFileSelectListBox::OnEvent(const SEvent& event) {
 						if(Selected < 0)
 							Selected = 0;
 
+					SetSelection(Selected);
 					recalculateScrollPos();
 
 					// post the news
@@ -384,6 +441,8 @@ bool CGUIFileSelectListBox::OnEvent(const SEvent& event) {
 					case EMIE_LMOUSE_PRESSED_DOWN:
 					{
 						Selecting = true;
+						MultiToggleClick = MultiSelection && event.MouseInput.Control;
+						MultiRangeClick = MultiSelection && event.MouseInput.Shift;
 						selectNew(event.MouseInput.Y, true);
 						return true;
 					}
@@ -393,7 +452,9 @@ bool CGUIFileSelectListBox::OnEvent(const SEvent& event) {
 						Selecting = false;
 
 						if(isPointInside(p))
-							selectNew(event.MouseInput.Y);
+							selectNew(event.MouseInput.Y, false, MultiToggleClick, MultiRangeClick);
+						MultiToggleClick = false;
+						MultiRangeClick = false;
 
 						return true;
 					}
@@ -429,12 +490,14 @@ void CGUIFileSelectListBox::enterDirectory(u32 index) {
 	selectTime = now;
 	curRelPath = Items[index].reltext;
 	Selected = -1;
+	SelectedItems.clear();
+	SelectionAnchor = -1;
 	if(ScrollBar)
 		ScrollBar->setPos(0);
 	LoadFolderContents();
 }
 
-void CGUIFileSelectListBox::selectNew(s32 ypos, bool onlyHover) {
+void CGUIFileSelectListBox::selectNew(s32 ypos, bool onlyHover, bool toggle, bool range) {
 	u32 now = ygo::Utils::irrTimer->getTime();
 	s32 oldSelected = Selected;
 
@@ -458,6 +521,9 @@ void CGUIFileSelectListBox::selectNew(s32 ypos, bool onlyHover) {
 			return;
 		}
 	}
+
+	if(!onlyHover)
+		SetSelection(Selected, toggle, range, oldSelected);
 
 	if(Selected != oldSelected)
 		selectTime = 0;
@@ -528,7 +594,8 @@ void CGUIFileSelectListBox::draw() {
 	for(s32 i = 0; i < static_cast<s32>(Items.size()); ++i) {
 		if(frameRect.LowerRightCorner.Y >= AbsoluteRect.UpperLeftCorner.Y &&
 		   frameRect.UpperLeftCorner.Y <= AbsoluteRect.LowerRightCorner.Y) {
-			if(i == Selected && hl)
+			const bool item_selected = MultiSelection ? IsItemSelected(i) : (i == Selected);
+			if(item_selected && hl)
 				skin->draw2DRectangle(this, skin->getColor(EGDC_HIGH_LIGHT), frameRect, &clientClip);
 
 			core::rect<s32> textRect = frameRect;
@@ -540,7 +607,7 @@ void CGUIFileSelectListBox::draw() {
 					iconPos.Y += textRect.getHeight() / 2;
 					iconPos.X += ItemsIconWidth / 2;
 
-					if(i == Selected && hl) {
+					if(item_selected && hl) {
 						IconBank->draw2DSprite((u32)Items[i].icon, iconPos, &clientClip,
 											   hasItemOverrideColor(i, EGUI_LBC_ICON_HIGHLIGHT) ?
 											   getItemOverrideColor(i, EGUI_LBC_ICON_HIGHLIGHT) : getItemDefaultColor(EGUI_LBC_ICON_HIGHLIGHT),
@@ -548,13 +615,13 @@ void CGUIFileSelectListBox::draw() {
 					} else {
 						IconBank->draw2DSprite((u32)Items[i].icon, iconPos, &clientClip,
 											   hasItemOverrideColor(i, EGUI_LBC_ICON) ? getItemOverrideColor(i, EGUI_LBC_ICON) : getItemDefaultColor(EGUI_LBC_ICON),
-											   0, (i == Selected) ? ygo::Utils::irrTimer->getTime() : 0, false, true);
+											   0, item_selected ? ygo::Utils::irrTimer->getTime() : 0, false, true);
 					}
 				}
 
 				textRect.UpperLeftCorner.X += ItemsIconWidth + 3;
 
-				if(i == Selected && hl) {
+				if(item_selected && hl) {
 					Font->draw(Items[i].text.c_str(), textRect,
 							   hasItemOverrideColor(i, EGUI_LBC_TEXT_HIGHLIGHT) ?
 							   getItemOverrideColor(i, EGUI_LBC_TEXT_HIGHLIGHT) : getItemDefaultColor(EGUI_LBC_TEXT_HIGHLIGHT),
@@ -646,6 +713,8 @@ bool CGUIFileSelectListBox::getSerializationLabels(EGUI_LISTBOX_COLOR colorType,
 void CGUIFileSelectListBox::LoadFolderContents() {
 	Items.clear();
 	Selected = -1;
+	SelectedItems.clear();
+	SelectionAnchor = -1;
 	TotalFolders = 0;
 	curRelPath = ygo::Utils::NormalizePath(curRelPath);
 	bool is_root = BaseIsRoot && curRelPath == basePath;

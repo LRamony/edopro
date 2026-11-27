@@ -777,6 +777,13 @@ void GenericDuel::DuelEndProc() {
 void GenericDuel::Surrender(DuelPlayer* dp) {
 	/*if((players.home.size() + players.opposing.size()) != 2 || (players.home.front() != dp && players.opposing.front() != dp) || !pduel)
 		return;*/
+	if(!pduel) {
+		// During side decking/rematch there is no duel object, but the player still
+		// has to be able to surrender. LeaveGame handles the scene-specific cleanup.
+		if(duel_stage == DUEL_STAGE_SIDING || duel_stage == DUEL_STAGE_BEGIN)
+			LeaveGame(dp);
+		return;
+	}
 	if(pduel) {
 		uint8_t wbuf[3];
 		uint32_t player = dp->type < players.home_size ? 0 : 1;

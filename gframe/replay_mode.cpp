@@ -1,12 +1,15 @@
 #include <IrrlichtDevice.h>
 #include <IGUIWindow.h>
+#include <IGUIButton.h>
 #include <IGUIStaticText.h>
 #include "replay_mode.h"
 #include "duelclient.h"
 #include "game.h"
+#include "menu_handler.h"
 #include "single_mode.h"
 #include "sound_manager.h"
 #include "game_config.h"
+#include "utils_gui.h"
 
 namespace ygo {
 
@@ -14,6 +17,7 @@ DuelPtr ReplayMode::pduel = nullptr;
 bool ReplayMode::yrp = false;
 Replay ReplayMode::cur_replay{};
 Replay* ReplayMode::cur_yrp = nullptr;
+epro::path_string ReplayMode::nextReplayPath;
 bool ReplayMode::is_continuing = true;
 bool ReplayMode::is_closing = false;
 bool ReplayMode::is_pausing = false;
@@ -28,6 +32,7 @@ epro::thread ReplayMode::replay_thread;
 float ReplayMode::replay_speed = 1.0f;
 
 bool ReplayMode::StartReplay(int skipturn, bool is_yrp) {
+	mainGame->imageManager.ArmCardImageHashCheck();
 	if(mainGame->dInfo.isReplay)
 		return false;
 	skip_turn = skipturn;
@@ -206,6 +211,7 @@ void ReplayMode::EndDuel() {
 	if(pduel) {
 		pduel = nullptr;
 	}
+	bool play_next = false;
 	if(!is_closing) {
 		std::unique_lock<epro::mutex> lock(mainGame->gMutex);
 		mainGame->stMessage->setText(gDataManager->GetSysString(1501).data());
@@ -226,7 +232,16 @@ void ReplayMode::EndDuel() {
 		mainGame->stTip->setVisible(false);
 		gSoundManager->StopSounds();
 		mainGame->device->setEventReceiver(&mainGame->menuHandler);
+		if(!nextReplayPath.empty()) {
+			open_file = true;
+			open_file_name = std::move(nextReplayPath);
+			play_next = true;
+		}
 	}
+	// Load directly instead of synthesising a button click: the click is filtered
+	// out while the replay window is fading/hidden.
+	if(play_next)
+		MenuHandler::LoadReplay();
 }
 void ReplayMode::Restart(bool refresh) {
 	if(pduel) {

@@ -150,8 +150,10 @@ public:
 	const CardDataC* GetCardData(uint32_t code) const;
 	const CardDataC* GetMappedCardData(uint32_t code) const;
 	epro::wstringview GetName(uint32_t code) const;
+	epro::wstringview GetOriginalName(uint32_t code) const;
 	epro::wstringview GetText(uint32_t code) const;
 	epro::wstringview GetUppercaseName(uint32_t code) const;
+	epro::wstringview GetOriginalUppercaseName(uint32_t code) const;
 	epro::wstringview GetUppercaseText(uint32_t code) const;
 	epro::wstringview GetDesc(uint64_t strCode, bool compat) const;
 	inline epro::wstringview GetSysString(uint32_t code)  const {

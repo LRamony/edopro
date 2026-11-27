@@ -104,6 +104,7 @@ public:
 	static void SetReplayFolder(epro::path_stringview dir);
 	static const epro::path_string& GetReplayFolder();
 	static epro::path_string GetReplayFilePath(epro::path_stringview filename);
+	static epro::path_string GetNextAutoReplayName(epro::path_stringview player1, epro::path_stringview player2);
 	static bool DeleteReplay(const epro::path_string& name);
 	static bool RenameReplay(const epro::path_string& oldname, const epro::path_string& newname);
 	bool GetNextResponse(ReplayResponse*& res);

@@ -358,6 +358,12 @@ epro::wstringview DataManager::GetName(uint32_t code) const {
 		return unknown_string;
 	return csit->second.GetStrings().name;
 }
+epro::wstringview DataManager::GetOriginalName(uint32_t code) const {
+	auto csit = cards.find(code);
+	if(csit == cards.end() || csit->second._strings.name.empty())
+		return unknown_string;
+	return csit->second._strings.name;
+}
 epro::wstringview DataManager::GetText(uint32_t code) const {
 	auto csit = cards.find(code);
 	if(csit == cards.end() || csit->second.GetStrings().text.empty())
@@ -369,6 +375,12 @@ epro::wstringview DataManager::GetUppercaseName(uint32_t code) const {
 	if(csit == cards.end() || csit->second.GetStrings().name.empty())
 		return unknown_string;
 	return csit->second.GetStrings().uppercase_name;
+}
+epro::wstringview DataManager::GetOriginalUppercaseName(uint32_t code) const {
+	auto csit = cards.find(code);
+	if(csit == cards.end() || csit->second._strings.name.empty())
+		return unknown_string;
+	return csit->second._strings.uppercase_name;
 }
 epro::wstringview DataManager::GetUppercaseText(uint32_t code) const {
 	auto csit = cards.find(code);

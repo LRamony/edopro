@@ -58,6 +58,14 @@ public:
 	//! sets the selected item. Set this to -1 if no item should be selected
 	void setSelected(const wchar_t *item) override;
 
+	//! allow ctrl/shift multi selection
+	void setMultiSelection(bool multi);
+
+	//! selected items (relative ids, excluding folders)
+	std::vector<s32> getSelectedItems() const;
+
+	bool isItemSelected(u32 index) const;
+
 	//! called if an event happened.
 	bool OnEvent(const SEvent& event) override;
 
@@ -198,8 +206,10 @@ private:
 	};
 
 	void recalculateItemHeight();
-	void selectNew(s32 ypos, bool onlyHover = false);
+	void selectNew(s32 ypos, bool onlyHover = false, bool toggle = false, bool range = false);
 	void recalculateScrollPos();
+	void SetSelection(s32 id, bool additive = false, bool range = false, s32 rangeAnchor = -1);
+	bool IsItemSelected(s32 index) const;
 
 	// extracted that function to avoid copy&paste code
 	void recalculateItemWidth(s32 icon);
@@ -218,6 +228,11 @@ private:
 
 	std::vector<ListItem> Items;
 	s32 Selected;
+	std::vector<s32> SelectedItems;
+	s32 SelectionAnchor;
+	bool MultiSelection;
+	bool MultiToggleClick;
+	bool MultiRangeClick;
 	s32 ItemHeight;
 	s32 ItemHeightOverride;
 	s32 TotalItemHeight;

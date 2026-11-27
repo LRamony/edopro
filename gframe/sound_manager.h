@@ -68,6 +68,16 @@ public:
 	SoundManager(double sounds_volume, double music_volume, bool sounds_enabled, bool music_enabled, BACKEND backend);
 	bool IsUsable();
 	void RefreshBGMList();
+	void SetBgmFolder(epro::path_stringview path);
+	const std::string& GetBgmFolder() const {
+		return bgm_folder;
+	}
+	size_t GetBgmCount() const {
+		return BGMList[BGM::ALL].size();
+	}
+	void SetRandomBgm(bool random) {
+		random_bgm = random;
+	}
 	void RefreshChantsList();
 	void PlaySoundEffect(SFX sound);
 	void PlayBGM(BGM scene, bool loop = true);
@@ -163,6 +173,10 @@ private:
 	bool soundsEnabled{ false };
 	bool musicEnabled{ false };
 	std::string working_dir{ "./" };
+	std::string bgm_folder;
+	epro::path_string bgm_scan_base;
+	bool random_bgm{ true };
+	int bgm_index{ -1 };
 	bool currentlyLooping{ false };
 };
 

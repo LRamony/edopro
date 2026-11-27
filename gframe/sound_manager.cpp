@@ -98,24 +98,42 @@ bool SoundManager::IsUsable() {
 void SoundManager::RefreshBGMList() {
 	if(!IsUsable())
 		return;
-	Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/"));
-	Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/duel"));
-	Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/menu"));
-	Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/deck"));
-	Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/advantage"));
-	Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/disadvantage"));
-	Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/win"));
-	Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/lose"));
-	for (auto& list : BGMList)
+	for(auto& list : BGMList)
 		list.clear();
-	RefreshBGMDir(EPRO_TEXT(""), BGM::DUEL);
-	RefreshBGMDir(EPRO_TEXT("duel"), BGM::DUEL);
-	RefreshBGMDir(EPRO_TEXT("menu"), BGM::MENU);
-	RefreshBGMDir(EPRO_TEXT("deck"), BGM::DECK);
-	RefreshBGMDir(EPRO_TEXT("advantage"), BGM::ADVANTAGE);
-	RefreshBGMDir(EPRO_TEXT("disadvantage"), BGM::DISADVANTAGE);
-	RefreshBGMDir(EPRO_TEXT("win"), BGM::WIN);
-	RefreshBGMDir(EPRO_TEXT("lose"), BGM::LOSE);
+	bgm_index = -1;
+	const auto scan_scenes = [this] {
+		RefreshBGMDir(EPRO_TEXT(""), BGM::DUEL);
+		RefreshBGMDir(EPRO_TEXT("duel"), BGM::DUEL);
+		RefreshBGMDir(EPRO_TEXT("menu"), BGM::MENU);
+		RefreshBGMDir(EPRO_TEXT("deck"), BGM::DECK);
+		RefreshBGMDir(EPRO_TEXT("advantage"), BGM::ADVANTAGE);
+		RefreshBGMDir(EPRO_TEXT("disadvantage"), BGM::DISADVANTAGE);
+		RefreshBGMDir(EPRO_TEXT("win"), BGM::WIN);
+		RefreshBGMDir(EPRO_TEXT("lose"), BGM::LOSE);
+	};
+	if(!bgm_folder.empty()) {
+		bgm_scan_base = Utils::GetAbsolutePath(Utils::ToPathString(bgm_folder));
+		scan_scenes();
+	}
+	// If the custom folder has no music (or no folder was chosen), use the default one.
+	if(BGMList[BGM::ALL].empty()) {
+		Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/"));
+		Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/duel"));
+		Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/menu"));
+		Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/deck"));
+		Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/advantage"));
+		Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/disadvantage"));
+		Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/win"));
+		Utils::MakeDirectory(EPRO_TEXT("./sound/BGM/lose"));
+		bgm_scan_base = Utils::GetAbsolutePath(EPRO_TEXT("./sound/BGM"));
+		scan_scenes();
+	}
+}
+void SoundManager::SetBgmFolder(epro::path_stringview path) {
+	bgm_folder = Utils::ToUTF8IfNeeded(path);
+	bgm_scene = -1;
+	StopMusic();
+	RefreshBGMList();
 }
 void SoundManager::RefreshSoundsList() {
 	if(!IsUsable())
@@ -160,10 +178,41 @@ void SoundManager::RefreshSoundsList() {
 void SoundManager::RefreshBGMDir(epro::path_stringview path, BGM scene) {
 	if(!IsUsable())
 		return;
-	for(auto& file : Utils::FindFiles(epro::format(EPRO_TEXT("./sound/BGM/{}"), path), mixer->GetSupportedMusicExtensions())) {
-		auto conv = Utils::ToUTF8IfNeeded(epro::format(EPRO_TEXT("{}/{}"), path, file));
+	const auto dir = path.empty() ? bgm_scan_base
+								  : epro::format(EPRO_TEXT("{}/{}"), bgm_scan_base, path);
+	// Scan nested folders too: custom music collections are usually organised in albums.
+	for(auto& file : Utils::FindFiles(dir, mixer->GetSupportedMusicExtensions(), 3)) {
+		auto conv = Utils::ToUTF8IfNeeded(epro::format(EPRO_TEXT("{}/{}"), dir, file));
+		bool already_added = false;
+		for(const auto& existing : BGMList[BGM::ALL]) {
+			if(existing == conv) {
+				already_added = true;
+				break;
+			}
+		}
+		if(already_added)
+			continue;
+		BGM target = scene;
+		if(path.empty()) {
+			const auto separator = file.find_first_of(EPRO_TEXT("/\\"));
+			if(separator != epro::path_string::npos) {
+				const auto folder = file.substr(0, separator);
+				if(folder == EPRO_TEXT("menu"))
+					target = BGM::MENU;
+				else if(folder == EPRO_TEXT("deck"))
+					target = BGM::DECK;
+				else if(folder == EPRO_TEXT("advantage"))
+					target = BGM::ADVANTAGE;
+				else if(folder == EPRO_TEXT("disadvantage"))
+					target = BGM::DISADVANTAGE;
+				else if(folder == EPRO_TEXT("win"))
+					target = BGM::WIN;
+				else if(folder == EPRO_TEXT("lose"))
+					target = BGM::LOSE;
+			}
+		}
 		BGMList[BGM::ALL].push_back(conv);
-		BGMList[scene].push_back(std::move(conv));
+		BGMList[target].push_back(conv);
 	}
 }
 void SoundManager::RefreshChantsList() {
@@ -207,13 +256,24 @@ void SoundManager::PlayBGM(BGM scene, bool loop) {
 	if(!musicEnabled)
 		return;
 	auto& list = BGMList[scene];
+	// A custom folder may simply contain loose tracks with no scene subfolders.
+	if(list.empty() && !bgm_folder.empty() && scene != BGM::ALL)
+		list = BGMList[BGM::ALL];
 	auto count = static_cast<int>(list.size());
 	if(count == 0)
 		return;
 	if(scene != bgm_scene || !mixer->MusicPlaying()) {
 		bgm_scene = scene;
-		auto bgm = (std::uniform_int_distribution<>(0, count - 1))(rnd);
-		const std::string BGMName = epro::format("{}/./sound/BGM/{}", working_dir, list[bgm]);
+		int bgm;
+		if(random_bgm) {
+			bgm = (std::uniform_int_distribution<>(0, count - 1))(rnd);
+		} else {
+			if(bgm_index < 0 || bgm_index >= count)
+				bgm_index = 0;
+			bgm = bgm_index;
+			bgm_index = (bgm_index + 1) % count;
+		}
+		const std::string BGMName = list[bgm];
 		if(!mixer->PlayMusic(BGMName, loop)) {
 			// music failed to load, directly remove it from the list
 			currentlyLooping = loop;

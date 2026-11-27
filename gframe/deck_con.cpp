@@ -52,6 +52,7 @@ static int parse_filter(const wchar_t* pstr, uint32_t& type) {
 }
 
 void DeckBuilder::Initialize(bool refresh) {
+	mainGame->imageManager.ArmCardImageHashCheck();
 	mainGame->is_building = true;
 	mainGame->is_siding = false;
 	if(refresh)
@@ -329,7 +330,10 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 				break;
 			}
 			case BUTTON_LEAVE_GAME: {
-				Terminate();
+				if(mainGame->is_siding)
+					DuelClient::SendPacketToServer(CTOS_SURRENDER);
+				else
+					Terminate();
 				break;
 			}
 			case BUTTON_EFFECT_FILTER: {
@@ -1346,8 +1350,15 @@ bool DeckBuilder::CheckCardText(const CardDataM& data, const SearchParameter& se
 		return res;
 	};
 	const auto& strings = data.GetStrings();
+	// English is the original name. Search it even when the deck editor displays a translation.
+	const auto matches_name = [&]() {
+		if(Utils::ContainsSubstring(data._strings.uppercase_name, search_parameter.tokens))
+			return true;
+		return strings.uppercase_name != data._strings.uppercase_name
+			   && Utils::ContainsSubstring(strings.uppercase_name, search_parameter.tokens);
+	};
 	if(search_parameter.modifier & SEARCH_MODIFIER_NAME_ONLY) {
-		return checkNeg(Utils::ContainsSubstring(strings.uppercase_name, search_parameter.tokens));
+		return checkNeg(matches_name());
 	} else if(search_parameter.modifier & SEARCH_MODIFIER_TEXT_ONLY) {
 		return checkNeg(Utils::ContainsSubstring(strings.uppercase_text, search_parameter.tokens));
 	} else if(search_parameter.modifier & SEARCH_MODIFIER_ARCHETYPE_ONLY) {
@@ -1357,7 +1368,7 @@ bool DeckBuilder::CheckCardText(const CardDataM& data, const SearchParameter& se
 		return checkNeg(check_set_code(setcodes, search_parameter.setcodes));
 	} else {
 		return checkNeg((search_parameter.setcodes.size() && check_set_code(CardSetcodes(data._data), search_parameter.setcodes))
-						|| Utils::ContainsSubstring(strings.uppercase_name, search_parameter.tokens)
+						|| matches_name()
 						|| Utils::ContainsSubstring(strings.uppercase_text, search_parameter.tokens));
 	}
 }
@@ -1399,7 +1410,7 @@ void DeckBuilder::SortList() {
 	auto last = [&] {
 		auto it = results.begin(), left = it;
 		for(; it != results.end(); ++it) {
-			if(searched_terms.find(gDataManager->GetUppercaseName((*it)->code)) != searched_terms.end()) {
+			if(searched_terms.find(gDataManager->GetOriginalUppercaseName((*it)->code)) != searched_terms.end()) {
 				std::iter_swap(left, it);
 				++left;
 			}

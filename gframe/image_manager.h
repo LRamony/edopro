@@ -8,6 +8,7 @@
 #include <map>
 #include <atomic>
 #include <queue>
+#include <vector>
 #include "epro_mutex.h"
 #include "epro_condition_variable.h"
 #include "epro_thread.h"
@@ -83,8 +84,12 @@ public:
 	bool Initial();
 	void ChangeTextures(epro::path_stringview path);
 	void ResetTextures();
+	void ReloadArtTextures();
+	std::vector<epro::path_string> GetTextureVariants(epro::path_stringview prefix) const;
 	void SetDevice(irr::IrrlichtDevice* dev);
 	void ClearTexture(bool resize = false);
+	void ArmCardImageHashCheck();
+	void CheckCardImageHashOnce(uint32_t code, imgType type);
 	void RefreshCachedTextures();
 	void ClearCachedTextures();
 	static bool imageScaleNNAA(irr::video::IImage* src, irr::video::IImage* dest, chrono_time timestamp_id, const std::atomic<chrono_time>& source_timestamp_id);
@@ -150,6 +155,7 @@ private:
 	epro::path_string textures_path;
 	std::pair<std::atomic<irr::s32>, std::atomic<irr::s32>> sizes[3];
 	std::atomic<chrono_time> timestamp_id;
+	std::atomic_bool card_image_hash_check_armed{ false };
 	std::map<epro::path_string, irr::video::ITexture*> g_txrCache;
 	std::map<irr::io::path, irr::video::IImage*> g_imgCache; //ITexture->getName returns a io::path
 	epro::mutex obj_clear_lock;

@@ -367,7 +367,7 @@ void DuelClient::HandleSTOCPacketLanAsync(const std::vector<uint8_t>& data) {
 		mainGame->dInfo.isInLobby = false;
 		// quick match: the room we joined closed (or the connection failed) before the duel, search again
 		if(ServerLobby::quickMatchRole == ServerLobby::QM_GUEST && ServerLobby::quickMatchSession)
-			ServerLobby::quickMatchRestartPending = true;
+			ServerLobby::RequestQuickMatchRestart();
 		ServerLobby::quickMatchRole = ServerLobby::QM_NONE;
 		if(connect_state == 0x1) {
 			temp_ver = 0;
@@ -430,7 +430,7 @@ void DuelClient::HandleSTOCPacketLanAsync(const std::vector<uint8_t>& data) {
 				}
 				mainGame->SetMessageWindow();
 				if(ServerLobby::quickMatchSession && ServerLobby::quickMatchSearchNext)
-					ServerLobby::quickMatchRestartPending = true;
+					ServerLobby::RequestQuickMatchRestart();
 			}
 		}
 		break;
@@ -471,7 +471,7 @@ void DuelClient::HandleSTOCPacketLanAsync(const std::vector<uint8_t>& data) {
 			if(ServerLobby::quickMatchRole == ServerLobby::QM_GUEST && ServerLobby::quickMatchSession) {
 				// quick match: the room is gone/full/refused, search again without popups
 				ServerLobby::quickMatchRole = ServerLobby::QM_NONE;
-				ServerLobby::quickMatchRestartPending = true;
+				ServerLobby::RequestQuickMatchRestart();
 			} else if(stringid < 1406)
 				mainGame->PopupMessage(gDataManager->GetSysString(stringid));
 			connect_state |= 0x100;
@@ -670,8 +670,10 @@ void DuelClient::HandleSTOCPacketLanAsync(const std::vector<uint8_t>& data) {
 			mainGame->HideElement(mainGame->wANNumber);
 		if(mainGame->wANCard->isVisible())
 			mainGame->HideElement(mainGame->wANCard);
-		if(mainGame->dInfo.player_type < 7)
-			mainGame->btnLeaveGame->setVisible(false);
+		if(mainGame->dInfo.player_type < mainGame->dInfo.team1 + mainGame->dInfo.team2) {
+			mainGame->btnLeaveGame->setText(gDataManager->GetSysString(1351).data());
+			mainGame->btnLeaveGame->setVisible(true);
+		}
 		mainGame->btnSpectatorSwap->setVisible(false);
 		mainGame->btnChainIgnore->setVisible(false);
 		mainGame->btnChainAlways->setVisible(false);
@@ -695,6 +697,10 @@ void DuelClient::HandleSTOCPacketLanAsync(const std::vector<uint8_t>& data) {
 		mainGame->dField.Clear();
 		mainGame->stHintMsg->setText(gDataManager->GetSysString(pktType == STOC_WAITING_SIDE ?  1409 : 1424).data());
 		mainGame->stHintMsg->setVisible(true);
+		if(mainGame->dInfo.player_type < mainGame->dInfo.team1 + mainGame->dInfo.team2) {
+			mainGame->btnLeaveGame->setText(gDataManager->GetSysString(1351).data());
+			mainGame->btnLeaveGame->setVisible(true);
+		}
 		break;
 	}
 	case STOC_CREATE_GAME: {
@@ -946,6 +952,7 @@ void DuelClient::HandleSTOCPacketLanAsync(const std::vector<uint8_t>& data) {
 	}
 	case STOC_DUEL_START: {
 		std::unique_lock<epro::mutex> lock(mainGame->gMutex);
+		mainGame->imageManager.ArmCardImageHashCheck();
 		mainGame->HideElement(mainGame->wHostPrepare);
 		mainGame->HideElement(mainGame->gBot.window);
 		mainGame->HideElement(mainGame->wHostPrepareL);
@@ -954,6 +961,8 @@ void DuelClient::HandleSTOCPacketLanAsync(const std::vector<uint8_t>& data) {
 		mainGame->dField.Clear();
 		mainGame->dInfo.isInLobby = false;
 		ServerLobby::quickMatchRole = ServerLobby::QM_NONE;
+		ServerLobby::QuickMatchDuelStarted();
+		ServerLobby::ClearRejectedHost();
 		mainGame->is_siding = false;
 		mainGame->dInfo.checkRematch = false;
 		mainGame->dInfo.isInDuel = true;
@@ -1012,6 +1021,9 @@ void DuelClient::HandleSTOCPacketLanAsync(const std::vector<uint8_t>& data) {
 		} else {
 			mainGame->dInfo.isFirst = selftype < mainGame->dInfo.team1;
 			mainGame->dInfo.isTeam1 = mainGame->dInfo.isFirst;
+			// Make surrender available immediately, even while the opponent is still siding.
+			mainGame->btnLeaveGame->setText(gDataManager->GetSysString(1351).data());
+			mainGame->btnLeaveGame->setVisible(true);
 		}
 		mainGame->dInfo.current_player[0] = 0;
 		mainGame->dInfo.current_player[1] = 0;
@@ -1070,7 +1082,7 @@ void DuelClient::HandleSTOCPacketLanAsync(const std::vector<uint8_t>& data) {
 			mainGame->SetMessageWindow();
 			// "Search Next": the match is over, let the main loop start a new search
 			if(ServerLobby::quickMatchSession && ServerLobby::quickMatchSearchNext)
-				ServerLobby::quickMatchRestartPending = true;
+				ServerLobby::RequestQuickMatchRestart();
 		}
 		connect_state |= 0x100;
 		event_base_loopbreak(client_base);
@@ -1143,6 +1155,7 @@ void DuelClient::HandleSTOCPacketLanAsync(const std::vector<uint8_t>& data) {
 		mainGame->stHostPrepDuelist[pkt.pos]->setText(name);
 		mainGame->btnHostPrepStart->setVisible(is_host);
 		mainGame->btnHostPrepStart->setEnabled(is_host && CheckReady());
+		ServerLobby::QuickMatchGuestEntered(pkt.pos);
 		break;
 	}
 	case STOC_HS_PLAYER_CHANGE: {
@@ -1154,6 +1167,8 @@ void DuelClient::HandleSTOCPacketLanAsync(const std::vector<uint8_t>& data) {
 		std::lock_guard<epro::mutex> lock(mainGame->gMutex);
 		if(state < 8) {
 			gSoundManager->PlaySoundEffect(SoundManager::SFX::PLAYER_ENTER);
+			ServerLobby::QuickMatchGuestLeft(pos);
+			ServerLobby::QuickMatchGuestEntered(state);
 			std::wstring prename = mainGame->stHostPrepDuelist[pos]->getText();
 			mainGame->stHostPrepDuelist[state]->setText(prename.data());
 			mainGame->stHostPrepDuelist[pos]->setText(L"");
@@ -1179,9 +1194,11 @@ void DuelClient::HandleSTOCPacketLanAsync(const std::vector<uint8_t>& data) {
 				mainGame->btnHostPrepNotReady->setVisible(false);
 			}
 		} else if(state == PLAYERCHANGE_LEAVE) {
+			ServerLobby::QuickMatchGuestLeft(pos);
 			mainGame->stHostPrepDuelist[pos]->setText(L"");
 			mainGame->chkHostPrepReady[pos]->setChecked(false);
 		} else if(state == PLAYERCHANGE_OBSERVE) {
+			ServerLobby::QuickMatchGuestLeft(pos);
 			watching++;
 			mainGame->stHostPrepDuelist[pos]->setText(L"");
 			mainGame->chkHostPrepReady[pos]->setChecked(false);
@@ -4673,43 +4690,6 @@ void DuelClient::BroadcastReply(evutil_socket_t fd, short events, void* arg) {
 		}
 	}
 }
-static epro::path_string SanitizeReplayName(const epro::path_string& name) {
-	epro::path_string sanitized = name;
-	const epro::path_char invalid[] = EPRO_TEXT("\\/:*?\"<>|");
-	for(size_t i = 0; i < sanitized.size(); ++i) {
-		for(size_t j = 0; invalid[j] != 0; ++j) {
-			if(sanitized[i] == invalid[j]) {
-				sanitized[i] = EPRO_TEXT('_');
-				break;
-			}
-		}
-		if(sanitized[i] < 32)
-			sanitized[i] = EPRO_TEXT('_');
-	}
-	if(sanitized.empty())
-		sanitized = EPRO_TEXT("Replay");
-	return sanitized;
-}
-
-static epro::path_string GetUniqueReplayName(const epro::path_string& baseName) {
-	epro::path_string sanitized = SanitizeReplayName(baseName);
-	epro::path_string replay_path = Replay::GetReplayFilePath(epro::format(EPRO_TEXT("{}.yrpX"), sanitized));
-	if(!Utils::FileExists(replay_path)) {
-		return sanitized;
-	}
-	int counter = 1;
-	while(true) {
-		epro::path_string candidate = epro::format(EPRO_TEXT("{} ({})"), sanitized, counter);
-		replay_path = Replay::GetReplayFilePath(epro::format(EPRO_TEXT("{}.yrpX"), candidate));
-		if(!Utils::FileExists(replay_path)) {
-			return candidate;
-		}
-		++counter;
-		if(counter > 9999)
-			return sanitized;
-	}
-}
-
 void DuelClient::ReplayPrompt(bool local_stream) {
 	if(local_stream) {
 		auto replay_header = ExtendedReplayHeader::CreateDefaultHeader(REPLAY_YRPX, static_cast<uint32_t>(time(0)));
@@ -4746,26 +4726,13 @@ void DuelClient::ReplayPrompt(bool local_stream) {
 		mainGame->replaySignal.Wait(lock);
 	}
 	if(autoSaveReplay) {
-		epro::path_string p1name;
-		epro::path_string p2name;
+		epro::path_string p1name = EPRO_TEXT("Player1");
+		epro::path_string p2name = EPRO_TEXT("Player2");
 		if(!mainGame->dInfo.selfnames.empty())
 			p1name = Utils::ToPathString(mainGame->dInfo.selfnames[0]);
-		else
-			p1name = EPRO_TEXT("Player1");
 		if(!mainGame->dInfo.opponames.empty())
 			p2name = Utils::ToPathString(mainGame->dInfo.opponames[0]);
-		else
-			p2name = EPRO_TEXT("Player2");
-		if(mainGame->dInfo.winner == 0 || mainGame->dInfo.winner == 1) {
-			const bool selfWon = (mainGame->dInfo.winner == 0) == mainGame->dInfo.isTeam1;
-			if(selfWon)
-				p1name += EPRO_TEXT("WIN");
-			else
-				p2name += EPRO_TEXT("WIN");
-		}
-		epro::path_string baseName = epro::format(EPRO_TEXT("{} vs {}"), p1name, p2name);
-		epro::path_string uniqueName = GetUniqueReplayName(baseName);
-		last_replay.SaveReplay(uniqueName);
+		last_replay.SaveReplay(Replay::GetNextAutoReplayName(p1name, p2name));
 	} else if(mainGame->saveReplay || !is_local_host) {
 		if(mainGame->saveReplay)
 			last_replay.SaveReplay(Utils::ToPathString(mainGame->ebFileSaveName->getText()));

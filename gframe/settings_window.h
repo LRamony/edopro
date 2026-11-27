@@ -61,6 +61,12 @@ struct SettingsWindow {
 	irr::gui::IGUIStaticText* stCurrentSkin;
 	irr::gui::IGUIComboBox* cbCurrentSkin;
 	irr::gui::IGUIButton* btnReloadSkin;
+	irr::gui::IGUIButton* btnCardLockKey;
+	irr::gui::IGUIComboBox* cbFieldArt;
+	irr::gui::IGUIComboBox* cbCoverArt;
+	irr::gui::IGUIComboBox* cbMenuArt;
+	irr::gui::IGUIComboBox* cbDeckArt;
+	irr::gui::IGUIButton* btnOpenTextures;
 	irr::gui::IGUIStaticText* stCurrentLocale;
 	irr::gui::IGUIComboBox* cbCurrentLocale;
 	irr::gui::IGUIStaticText* stTranslation;
@@ -109,6 +115,9 @@ struct SettingsWindow {
 	irr::gui::IGUIStaticText* stNoAudioBackend;
 	irr::gui::IGUIStaticText* stAudioBackend;
 	irr::gui::IGUIComboBox* cbAudioBackend;
+	irr::gui::IGUICheckBox* chkRandomBgm;
+	irr::gui::IGUIEditBox* ebBgmFolder;
+	irr::gui::IGUIStaticText* stBgmStatus;
 
 	SettingsTab graphics;
 	irr::gui::IGUICheckBox* chkScaleBackground;
@@ -128,6 +137,8 @@ struct SettingsWindow {
 	SettingsTab system;
 	irr::gui::IGUICheckBox* chkFullscreen;
 	irr::gui::IGUICheckBox* chkShowConsole;
+	irr::gui::IGUIStaticText* stStartupResolution;
+	irr::gui::IGUIComboBox* cbStartupResolution;
 	irr::gui::IGUIStaticText* stCoreLogOutput;
 	irr::gui::IGUIComboBox* cbCoreLogOutput;
 	irr::gui::IGUIStaticText* stMaxImagesPerFrame;

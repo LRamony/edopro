@@ -33,6 +33,7 @@ private:
 public:
 	static Replay cur_replay;
 	static Replay* cur_yrp;
+	static epro::path_string nextReplayPath;
 	
 public:
 	static bool StartReplay(int skipturn, bool is_yrp);
