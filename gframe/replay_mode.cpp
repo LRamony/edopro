@@ -17,7 +17,7 @@ DuelPtr ReplayMode::pduel = nullptr;
 bool ReplayMode::yrp = false;
 Replay ReplayMode::cur_replay{};
 Replay* ReplayMode::cur_yrp = nullptr;
-epro::path_string ReplayMode::nextReplayPath;
+std::vector<epro::path_string> ReplayMode::nextReplayPaths;
 bool ReplayMode::is_continuing = true;
 bool ReplayMode::is_closing = false;
 bool ReplayMode::is_pausing = false;
@@ -48,8 +48,15 @@ bool ReplayMode::StartReplay(int skipturn, bool is_yrp) {
 		replay_speed = 0.25f;
 	else if(replay_speed > 2.0f)
 		replay_speed = 2.0f;
-	if(replay_thread.joinable())
-		replay_thread.join();
+	// "Play next" chama este metodo de dentro da propria thread de replay.
+	// Fazer join/de reatribuir um std::thread joinable nesse caso causaria
+	// deadlock/terminate. Destacamos a thread atual antes de criar a proxima.
+	if(replay_thread.joinable()) {
+		if(epro::this_thread::get_id() == replay_thread.get_id())
+			replay_thread.detach();
+		else
+			replay_thread.join();
+	}
 	if(is_yrp) {
 		if(cur_replay.IsOldReplayMode())
 			cur_yrp = &cur_replay;
@@ -235,9 +242,10 @@ void ReplayMode::EndDuel() {
 		mainGame->stTip->setVisible(false);
 		gSoundManager->StopSounds();
 		mainGame->device->setEventReceiver(&mainGame->menuHandler);
-		if(!nextReplayPath.empty()) {
+		if(!nextReplayPaths.empty()) {
 			open_file = true;
-			open_file_name = std::move(nextReplayPath);
+			open_file_name = std::move(nextReplayPaths.front());
+			nextReplayPaths.erase(nextReplayPaths.begin());
 			play_next = true;
 		}
 	}

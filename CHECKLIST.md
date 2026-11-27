@@ -13,3 +13,6 @@
 - [x] 9. Salvamento automático de replay: remover “win” do nome e numerar por par de jogadores (`01`, `02`, `03`...).
 - [x] 10. Aba Sistema: opções de resolução de tela para abertura padrão; escala alterada deve virar o novo padrão.
 - [x] 11. Compilar tudo com o comando do usuário (MSBuild Release/Win32 com parâmetros Vcpkg) e conferir erros.
+- [x] 12. Play next: corrigir travamento/fechamento ao encadear replay (evitar `join()` na própria thread).
+- [x] 13. Play next: traduzir rótulo do botão e popup conforme idioma e alinhar botões da janela de replays.
+- [x] 14. Play next: executar todos os replays selecionados, iniciando o primeiro imediatamente e encadeando os demais após cada fim de partida.

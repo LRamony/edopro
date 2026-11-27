@@ -33,7 +33,8 @@ private:
 public:
 	static Replay cur_replay;
 	static Replay* cur_yrp;
-	static epro::path_string nextReplayPath;
+	// Fila de replays selecionados para "Play next" (o primeiro e o proximo a ser aberto).
+	static std::vector<epro::path_string> nextReplayPaths;
 	
 public:
 	static bool StartReplay(int skipturn, bool is_yrp);

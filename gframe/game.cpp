@@ -822,13 +822,16 @@ void Game::Initialize() {
 	btnExportDeck = env->addButton(Scale(470, 325, 570, 350), wReplay, BUTTON_EXPORT_DECK, gDataManager->GetSysString(1358).data());
 	defaultStrings.emplace_back(btnExportDeck, 1358);
 	btnExportDeck->setEnabled(false);
-	btnShareReplay = env->addButton(Scale(360, 325, 460, 350), wReplay, BUTTON_SHARE_REPLAY, gDataManager->GetSysString(1378).data());
+	// Desktop esconde "Share File", entao o slot da esquerda dessa linha e
+	// aproveitado por "Delete all" para manter a grade de botoes alinhada.
+	btnDeleteAllReplays = env->addButton(Scale(360, 325, 460, 350), wReplay, BUTTON_DELETE_ALL_REPLAYS, L"Delete all");
+	btnShareReplay = env->addButton(Scale(360, 445, 460, 470), wReplay, BUTTON_SHARE_REPLAY, gDataManager->GetSysString(1378).data());
 	defaultStrings.emplace_back(btnShareReplay, 1378);
 	btnShareReplay->setEnabled(false);
-	btnPlayNextReplay = env->addButton(Scale(360, 415, 460, 440), wReplay, BUTTON_PLAY_NEXT_REPLAY, L"Play next");
+	btnPlayNextReplay = env->addButton(Scale(360, 415, 460, 440), wReplay, BUTTON_PLAY_NEXT_REPLAY, gDataManager->GetSysString(1379).data());
+	defaultStrings.emplace_back(btnPlayNextReplay, 1379);
 	btnPlayNextReplay->setEnabled(false);
-	btnDeleteAllReplays = env->addButton(Scale(470, 415, 570, 440), wReplay, BUTTON_DELETE_ALL_REPLAYS, L"Delete all");
-	btnDeleteSelectedReplays = env->addButton(Scale(360, 450, 460, 475), wReplay, BUTTON_DELETE_SELECTED_REPLAYS, L"Delete selected");
+	btnDeleteSelectedReplays = env->addButton(Scale(470, 415, 570, 440), wReplay, BUTTON_DELETE_SELECTED_REPLAYS, L"Delete selected");
 	btnDeleteSelectedReplays->setEnabled(false);
 #if !EDOPRO_ANDROID
 	btnShareReplay->setVisible(false);

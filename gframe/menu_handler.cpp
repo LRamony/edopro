@@ -25,6 +25,7 @@
 #include <IGUITabControl.h>
 #include <IGUITable.h>
 #include <IGUIWindow.h>
+#include <algorithm>
 #include <chrono>
 #include "address.h"
 #include "fmt.h"
@@ -242,9 +243,21 @@ void ServerLobby::QuickMatchLobbyTick() {
 }
 void MenuHandler::LoadReplay() {
 	auto& replay = ReplayMode::cur_replay;
-	if(std::exchange(open_file, false)) {
+	const bool is_queued = std::exchange(open_file, false);
+	if(is_queued) {
+		auto open_queued = [&]() {
+			while(!ReplayMode::nextReplayPaths.empty()) {
+				open_file_name = std::move(ReplayMode::nextReplayPaths.front());
+				ReplayMode::nextReplayPaths.erase(ReplayMode::nextReplayPaths.begin());
+				if(replay.OpenReplay(open_file_name)
+					&& !(replay.IsOldReplayMode() && !replay.CanBePlayedInOldMode()))
+					return true;
+			}
+			return false;
+		};
 		bool res = replay.OpenReplay(open_file_name);
-		if(!res || (replay.IsOldReplayMode() && !replay.CanBePlayedInOldMode()))
+		if((!res || (replay.IsOldReplayMode() && !replay.CanBePlayedInOldMode()))
+			&& !open_queued())
 			return;
 	} else {
 		const auto& list = mainGame->lstReplayList;
@@ -255,7 +268,9 @@ void MenuHandler::LoadReplay() {
 		if(!replay.OpenReplay(path) || (replay.IsOldReplayMode() && !replay.CanBePlayedInOldMode()))
 			return;
 	}
-	if(mainGame->chkYrp->isChecked() && !replay.yrp)
+	// Um replay enfileirado ja tem o formato definido pelo propio arquivo;
+	// nao deve ser descartado por causa do checkbox da janela de replays.
+	if(!is_queued && mainGame->chkYrp->isChecked() && !replay.yrp)
 		return;
 	replay.Rewind();
 	mainGame->ClearCardInfo();
@@ -565,7 +580,7 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 				mainGame->btnRenameReplay->setEnabled(false);
 				mainGame->btnExportDeck->setEnabled(false);
 				mainGame->btnShareReplay->setEnabled(false);
-				ReplayMode::nextReplayPath.clear();
+				ReplayMode::nextReplayPaths.clear();
 				mainGame->ebRepStartTurn->setText(L"1");
 				mainGame->chkYrp->setChecked(false);
 				mainGame->chkYrp->setEnabled(false);
@@ -604,11 +619,30 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 				break;
 			}
 			case BUTTON_PLAY_NEXT_REPLAY: {
-				int sel = mainGame->lstReplayList->getSelected();
-				if(sel == -1 || mainGame->lstReplayList->isDirectory(sel))
+				std::vector<epro::path_string> queue;
+				auto selected = mainGame->lstReplayList->getSelectedItems();
+				std::sort(selected.begin(), selected.end());
+				for(const auto sel : selected) {
+					if(sel < 0 || mainGame->lstReplayList->isDirectory(static_cast<uint32_t>(sel)))
+						continue;
+					queue.push_back(Utils::ToPathString(mainGame->lstReplayList->getListItem(static_cast<uint32_t>(sel), true)));
+				}
+				if(queue.empty())
 					break;
-				ReplayMode::nextReplayPath = Utils::ToPathString(mainGame->lstReplayList->getListItem(sel, true));
-				mainGame->PopupMessage(L"Selected replay will be played after the current one.");
+				ReplayMode::nextReplayPaths = std::move(queue);
+				if(mainGame->dInfo.isReplay) {
+					if(ReplayMode::nextReplayPaths.size() == 1)
+						mainGame->PopupMessage(gDataManager->GetSysString(1382).data());
+					else
+						mainGame->PopupMessage(epro::format(gDataManager->GetSysString(1383), ReplayMode::nextReplayPaths.size()).data());
+					break;
+				}
+				// Sem replay em andamento: o primeiro selecionado comeca agora
+				// e os demais ficam enfileirados para os proximos finais de partida.
+				open_file = true;
+				open_file_name = std::move(ReplayMode::nextReplayPaths.front());
+				ReplayMode::nextReplayPaths.erase(ReplayMode::nextReplayPaths.begin());
+				LoadReplay();
 				break;
 			}
 			case BUTTON_DELETE_SELECTED_REPLAYS: {
@@ -811,7 +845,7 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 					for(const auto& file : selected_replays_to_delete)
 						Replay::DeleteReplay(file);
 					selected_replays_to_delete.clear();
-					ReplayMode::nextReplayPath.clear();
+					ReplayMode::nextReplayPaths.clear();
 					mainGame->stReplayInfo->setText(L"");
 					mainGame->btnDeleteSelectedReplays->setEnabled(false);
 					mainGame->lstReplayList->refreshList();
@@ -820,7 +854,7 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 				case BUTTON_DELETE_ALL_REPLAYS: {
 					for(const auto& file : Utils::FindFiles(Replay::GetReplayFolder(), { EPRO_TEXT("yrp"), EPRO_TEXT("yrpx") }, 8))
 						Replay::DeleteReplay(Replay::GetReplayFilePath(file));
-					ReplayMode::nextReplayPath.clear();
+					ReplayMode::nextReplayPaths.clear();
 					mainGame->stReplayInfo->setText(L"");
 					mainGame->btnDeleteSelectedReplays->setEnabled(false);
 					mainGame->lstReplayList->refreshList();
