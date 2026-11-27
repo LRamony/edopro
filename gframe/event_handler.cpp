@@ -2485,8 +2485,10 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event, bool& stopPropagation)
 				const bool on_card_element = elem == static_cast<irr::gui::IGUIElement*>(mainGame->imgCard)
 					|| (elem && elem->getID() >= BUTTON_CARD_0 && elem->getID() <= BUTTON_CARD_4)
 					|| (elem && elem->getID() >= BUTTON_DISPLAY_0 && elem->getID() <= BUTTON_DISPLAY_4);
-				const uint32_t code = (hovered_card && hovered_card->code) ? hovered_card->code
-					: (on_card_element ? mainGame->showingcard : 0);
+				const uint32_t code = (mainGame->cardInfoLocked && on_card_element)
+					? mainGame->showingcard
+					: ((hovered_card && hovered_card->code) ? hovered_card->code
+						: (on_card_element ? mainGame->showingcard : 0));
 				if(!code)
 					break;
 				mainGame->ShowCardPopup(code);

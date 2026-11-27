@@ -207,6 +207,9 @@ void ReplayMode::EndDuel() {
 		mainGame->hasPersistentCard = false;
 		mainGame->persistentCardCode = 0;
 		mainGame->persistentCardPlayer = 0;
+		mainGame->hasLockedCard = false;
+		mainGame->lockedCardCode = 0;
+		mainGame->cardInfoLocked = false;
 	}
 	if(pduel) {
 		pduel = nullptr;

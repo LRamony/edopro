@@ -2358,16 +2358,20 @@ bool Game::MainLoop() {
 			fpsCounter->setRelativePosition(Resize(1024 - fpsCounterWidth, 620, 1024, 640));
 		}
 		wBtnSettings->setVisible(!(is_building || is_siding || dInfo.isInDuel || open_file));
+		// Enquanto a carta está travada, mantém o painel na frente da ordem de filhos
+		// da GUI; janelas criadas depois não devem passar à sua frente.
+		if(cardInfoLocked && wCardImg && env)
+			env->getRootGUIElement()->bringToFront(wCardImg);
 		DrawGUI();
 		DrawSpec();
-		// DrawSpec paints directly on the driver after the GUI, so redraw the locked
-		// card and the card popup last to keep them above cards, animations and buttons.
-		if(cardInfoLocked && wCardImg && wCardImg->isVisible())
-			wCardImg->draw();
 		if(wCardPopup && wCardPopup->isVisible()) {
 			if(auto* modal = wCardPopup->getParent())
 				modal->draw();
 		}
+		// DrawSpec e o popup pintam diretamente no driver depois da GUI, então a
+		// carta travada é desenhada por último, acima de animações, popups e botões.
+		if(cardInfoLocked && wCardImg && wCardImg->isVisible())
+			wCardImg->draw();
 		if(cardimagetextureloading) {
 			ShowCardInfo(showingcard);
 		}
@@ -3056,14 +3060,21 @@ void Game::SetPersistentCardInfo(uint32_t code, int player) {
 		// Try to get anyway? But need valid card
 		// For covers maybe different, but better to only persist real cards
 	}
+	// Continua acompanhando as cartas ativadas mesmo enquanto outra está travada;
+	// a carta travada é exibida na frente e a persistente volta a aparecer ao destravar.
 	persistentCardCode = code;
 	persistentCardPlayer = player;
 	hasPersistentCard = true;
-	ShowCardInfo(code, false, imgType::ART, true);
+	if(!cardInfoLocked)
+		ShowCardInfo(code, false, imgType::ART, true);
 }
 
 void Game::RestorePersistentCardInfo() {
-	if((!gGameConfig->persistentCardInfo && !cardInfoLocked) || !hasPersistentCard || persistentCardCode == 0)
+	if(cardInfoLocked && hasLockedCard && lockedCardCode) {
+		ShowCardInfo(lockedCardCode, false, imgType::ART, true);
+		return;
+	}
+	if(!gGameConfig->persistentCardInfo || !hasPersistentCard || persistentCardCode == 0)
 		return;
 	ShowCardInfo(persistentCardCode, false, imgType::ART, true);
 }
@@ -3079,20 +3090,27 @@ void Game::UpdateCardLockKeyButton() {
 
 void Game::ToggleCardInfoLock() {
 	if(cardInfoLocked) {
+		// Destravar não deve apagar a carta persistente: a última carta ativada
+		// volta a ser exibida normalmente pela opção "Persistent Card Information".
 		cardInfoLocked = false;
-		hasPersistentCard = false;
-		persistentCardCode = 0;
-		persistentCardPlayer = 0;
-		ClearCardInfo();
-		showingcard = 0;
+		hasLockedCard = false;
+		lockedCardCode = 0;
+		if(gGameConfig->persistentCardInfo && hasPersistentCard && persistentCardCode)
+			RestorePersistentCardInfo();
+		else {
+			ClearCardInfo();
+			showingcard = 0;
+		}
 		return;
 	}
 	if(!showingcard)
 		return;
 	cardInfoLocked = true;
-	persistentCardCode = showingcard;
-	persistentCardPlayer = 0;
-	hasPersistentCard = true;
+	lockedCardCode = showingcard;
+	hasLockedCard = true;
+	// Fecha qualquer popup aberto para que outra arte não cubra a carta travada.
+	if(wCardPopup && wCardPopup->isVisible())
+		HideElement(wCardPopup);
 	if(env && wCardImg)
 		env->getRootGUIElement()->bringToFront(wCardImg);
 	ShowCardInfo(showingcard, false, imgType::ART, true);
@@ -3100,7 +3118,7 @@ void Game::ToggleCardInfoLock() {
 
 void Game::ShowCardInfo(uint32_t code, bool resize, imgType type, bool forcePersistent) {
 	static auto prevtype = imgType::ART;
-	if(cardInfoLocked && !forcePersistent && code != persistentCardCode)
+	if(cardInfoLocked && !forcePersistent && code != lockedCardCode)
 		return;
 	if(gGameConfig->persistentCardInfo && !forcePersistent && code != 0) {
 		// When hovering over a different card temporarily, we still want to show it now
@@ -3122,7 +3140,7 @@ void Game::ShowCardInfo(uint32_t code, bool resize, imgType type, bool forcePers
 		stText->setRelativePosition(widthRect);
 	}
 	if(code == 0) {
-		if((gGameConfig->persistentCardInfo || cardInfoLocked) && hasPersistentCard) {
+		if((hasLockedCard && cardInfoLocked) || (gGameConfig->persistentCardInfo && hasPersistentCard)) {
 			RestorePersistentCardInfo();
 			return;
 		}
@@ -3168,7 +3186,7 @@ void Game::ShowCardInfo(uint32_t code, bool resize, imgType type, bool forcePers
 		cardimagetextureloading = true;
 	imgCard->setImage(img);
 	showingcard = code;
-	if(gGameConfig->persistentCardInfo && forcePersistent && code != 0) {
+	if(gGameConfig->persistentCardInfo && forcePersistent && !cardInfoLocked && code != 0) {
 		persistentCardCode = code;
 		hasPersistentCard = true;
 	}
@@ -3236,7 +3254,7 @@ void Game::ShowCardInfo(uint32_t code, bool resize, imgType type, bool forcePers
 		stText->setText(gDataManager->GetText(code).data());
 }
 void Game::ShowCardPopup(uint32_t code) {
-	if(!code)
+	if(!code || (cardInfoLocked && code != lockedCardCode))
 		return;
 	imgCardPopup->setImage(imageManager.GetTextureCard(code, imgType::ART, false, true));
 	std::wstring text;
@@ -3283,7 +3301,7 @@ void Game::RefreshCardInfoTextPositions() {
 	stText->setRelativePosition(irr::core::recti(xLeft, offset, xRight, stText->getParent()->getAbsolutePosition().getHeight() - Scale(1)));
 }
 void Game::ClearCardInfo(int player) {
-	if((gGameConfig->persistentCardInfo || cardInfoLocked) && hasPersistentCard) {
+	if((hasLockedCard && cardInfoLocked) || (gGameConfig->persistentCardInfo && hasPersistentCard)) {
 		RestorePersistentCardInfo();
 		return;
 	}
@@ -3394,6 +3412,8 @@ void Game::ClearTextures() {
 	hasPersistentCard = false;
 	persistentCardCode = 0;
 	persistentCardPlayer = 0;
+	hasLockedCard = false;
+	lockedCardCode = 0;
 	cardInfoLocked = false;
 }
 void Game::CloseDuelWindow() {
@@ -3452,6 +3472,8 @@ void Game::CloseDuelWindow() {
 	hasPersistentCard = false;
 	persistentCardCode = 0;
 	persistentCardPlayer = 0;
+	hasLockedCard = false;
+	lockedCardCode = 0;
 	cardInfoLocked = false;
 	closeDuelWindow = false;
 	closeDoneSignal.Set();

@@ -1415,6 +1415,9 @@ int DuelClient::ClientAnalyze(const uint8_t* msg, uint32_t len) {
 					mainGame->hasPersistentCard = false;
 					mainGame->persistentCardCode = 0;
 					mainGame->persistentCardPlayer = 0;
+					mainGame->hasLockedCard = false;
+					mainGame->lockedCardCode = 0;
+					mainGame->cardInfoLocked = false;
 				}
 				mainGame->btnCreateHost->setEnabled(true);
 				mainGame->btnJoinHost->setEnabled(true);

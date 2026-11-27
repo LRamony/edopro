@@ -731,6 +731,10 @@ public:
 	uint32_t persistentCardCode;
 	int persistentCardPlayer;
 	bool hasPersistentCard;
+	// Card locked by the configurable key (kept separate from the persistent
+	// card so both features can be used without overwriting each other).
+	uint32_t lockedCardCode{ 0 };
+	bool hasLockedCard{ false };
 	bool cardInfoLocked{ false };
 	bool waitingForCardLockKey{ false };
 
