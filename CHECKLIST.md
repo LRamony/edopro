@@ -3,7 +3,7 @@
 > Preservar créditos/alterações existentes no working tree. Executar um item por vez. Compilar ao final com o comando do usuário.
 
 - [x] 1. Carta travada pela tecla configurável deve ficar acima de cartas jogadas/imagens em partidas e replays.
-- [x] 2. Editor de deck: imagem de fundo deve usar `bg_deck` + número, seguindo o padrão das outras artes.
+- [x] 2. Artes na aba Cliente: padrão `bg_deck`/`bg`/`bg_menu`/`cover` e variantes numeradas (`bg_deck01`, `bg01`, `bg_menu01`, `cover01`).
 - [x] 3. BGM Folder: o browse deve localizar pastas com músicas (inclusive em subpastas/caminhos como `D:\Videos\Editar IA\Pack IA\Musica de background`), não apenas arquivos soltos.
 - [x] 4. Tela “Finalizado o uso do deck de apoio”: adicionar botão Desistir e liberar o Desistir ao entrar na partida, mesmo que o outro jogador ainda esteja nessa tela.
 - [x] 5. Popup de carta (duplo clique) deve ficar acima de todos os outros elementos/eventos.

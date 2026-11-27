@@ -126,11 +126,12 @@ OPTION(bool, native_mouse, false)
 #endif
 OPTION(bool, autoSaveReplay, false)
 OPTION(float, replaySpeed, 1.0f)
-// Numbered texture variants (bgN/coverN/bg_menuN/bg_deckN); empty means the default art.
-OPTION(epro::path_string, fieldArt, EPRO_TEXT(""))
-OPTION(epro::path_string, coverArt, EPRO_TEXT(""))
-OPTION(epro::path_string, menuArt, EPRO_TEXT(""))
-OPTION(epro::path_string, deckArt, EPRO_TEXT(""))
+// Numbered texture variants: bgN/coverN/bg_menuN/bg_deckN. The base name
+// (bg/cover/bg_menu/bg_deck) selects the default art; older empty values still work.
+OPTION(epro::path_string, fieldArt, EPRO_TEXT("bg"))
+OPTION(epro::path_string, coverArt, EPRO_TEXT("cover"))
+OPTION(epro::path_string, menuArt, EPRO_TEXT("bg_menu"))
+OPTION(epro::path_string, deckArt, EPRO_TEXT("bg_deck"))
 // Custom background music folder. Empty uses ./sound/BGM.
 OPTION(epro::path_string, customBgmPath, EPRO_TEXT(""))
 OPTION(bool, randomBgm, true)

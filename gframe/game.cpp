@@ -1736,11 +1736,15 @@ void Game::PopulateSettingsWindow() {
 										   const epro::path_string& current, int id, const wchar_t* label) {
 				env->addStaticText(label, GetCurrentRectWithXOffset(15, 120), false, true, sPanel);
 				combo = AddComboBox(env, GetCurrentRectWithXOffset(125, 320), sPanel, id);
+				// Configurações antigas guardavam a arte padrão como string vazia;
+				// nesse caso seleciona a entrada com o nome do arquivo padrão.
+				const epro::path_string default_name{ prefix.data(), prefix.size() };
+				const auto& selected_name = current.empty() ? default_name : current;
 				int selected = 0;
 				int index = 0;
 				for(const auto& name : imageManager.GetTextureVariants(prefix)) {
-					combo->addItem(name.empty() ? L"Default" : name.data());
-					if(name == current)
+					combo->addItem(name.data());
+					if(name == selected_name)
 						selected = index;
 					++index;
 				}

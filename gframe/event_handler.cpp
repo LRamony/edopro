@@ -2343,12 +2343,10 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event, bool& stopPropagation)
 				const int selected = combo->getSelected();
 				if(selected < 0)
 					return true;
-				if(selected == 0)
-					config->clear();
-				else {
-					const auto* text = combo->getItem(selected);
-					config->assign(text ? text : L"");
-				}
+				// A primeira opção contém o nome da arte padrão (bg/bg_menu/bg_deck/cover),
+				// então ela também é salva em vez de um valor vazio.
+				const auto* text = combo->getItem(selected);
+				config->assign(text ? text : L"");
 				mainGame->imageManager.ReloadArtTextures();
 				mainGame->SaveConfig();
 				return true;

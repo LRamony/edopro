@@ -98,7 +98,8 @@ epro::path_string ResolveArtName(epro::path_stringview base, epro::path_stringvi
 	if(selected.substr(0, base.size()) != base)
 		return epro::path_string{ base.data(), base.size() };
 	for(size_t i = base.size(); i < selected.size(); ++i) {
-		if(selected[i] < EPRO_TEXT('0') || selected[i] > EPRO_TEXT('9'))
+		const auto c = selected[i];
+		if((c < EPRO_TEXT('0') || c > EPRO_TEXT('9')) && c != EPRO_TEXT('/') && c != EPRO_TEXT('\\'))
 			return epro::path_string{ base.data(), base.size() };
 	}
 	return epro::path_string{ selected.data(), selected.size() };
@@ -107,25 +108,40 @@ epro::path_string ResolveArtName(epro::path_stringview base, epro::path_stringvi
 }
 
 std::vector<epro::path_string> ImageManager::GetTextureVariants(epro::path_stringview prefix) const {
-	std::vector<epro::path_string> result{ EPRO_TEXT("") };
-	for(const auto& file : Utils::FindFiles(textures_path, { EPRO_TEXT("png"), EPRO_TEXT("jpg") })) {
-		auto name = Utils::GetFileName(file);
-		if(name.size() <= prefix.size() || name.compare(0, prefix.size(), prefix.data(), prefix.size()) != 0)
-			continue;
-		bool numbered = true;
-		for(size_t i = prefix.size(); i < name.size(); ++i) {
-			if(name[i] < EPRO_TEXT('0') || name[i] > EPRO_TEXT('9')) {
-				numbered = false;
-				break;
+	// A primeira entrada é sempre a arte padrão (bg/bg_menu/bg_deck/cover), seguida
+	// apenas dos arquivos nomeados como <prefixo><número>, por exemplo bg_deck01.
+	// Com um skin ativo, textures_path aponta para a pasta do skin, mas as variantes
+	// costumam ficar em ./textures/, por isso as duas pastas são verificadas.
+	std::vector<epro::path_string> result{ epro::path_string{ prefix.data(), prefix.size() } };
+	auto collect = [&](epro::path_stringview path) {
+		for(const auto& file : Utils::FindFiles(path, { EPRO_TEXT("png"), EPRO_TEXT("jpg") }, 2)) {
+			const auto extension = Utils::GetFileExtension(file);
+			if(extension.empty() || file.size() <= extension.size() + 1)
+				continue;
+			const epro::path_string relative_name{ file.data(), file.size() - extension.size() - 1 };
+			const auto name = Utils::GetFileName(relative_name);
+			if(name.size() <= prefix.size() || name.compare(0, prefix.size(), prefix.data(), prefix.size()) != 0)
+				continue;
+			bool numbered = true;
+			for(size_t i = prefix.size(); i < name.size(); ++i) {
+				if(name[i] < EPRO_TEXT('0') || name[i] > EPRO_TEXT('9')) {
+					numbered = false;
+					break;
+				}
 			}
+			if(numbered && std::find(result.begin(), result.end(), relative_name) == result.end())
+				result.push_back(relative_name);
 		}
-		if(numbered && std::find(result.begin(), result.end(), name) == result.end())
-			result.push_back(std::move(name));
-	}
+	};
+	collect(textures_path);
+	if(textures_path != BASE_PATH)
+		collect(BASE_PATH);
 	std::sort(result.begin() + 1, result.end(), [](const auto& lhs, const auto& rhs) {
-		if(lhs.size() != rhs.size())
-			return lhs.size() < rhs.size();
-		return lhs < rhs;
+		const auto lhs_name = Utils::GetFileName(lhs);
+		const auto rhs_name = Utils::GetFileName(rhs);
+		if(lhs_name.size() != rhs_name.size())
+			return lhs_name.size() < rhs_name.size();
+		return lhs_name < rhs_name;
 	});
 	return result;
 }
@@ -209,14 +225,14 @@ bool ImageManager::Initial() {
 	ASSERT_TEXTURE_LOADED(tHand[2], "f3");
 	ASSIGN_DEFAULT(tHand[2]);
 
-	tBackGround = loadTextureAnySize(ResolveArtName(EPRO_TEXT("bg"sv), gGameConfig->fieldArt));
+	tBackGround = loadArtTexture(ResolveArtName(EPRO_TEXT("bg"sv), gGameConfig->fieldArt));
 	ASSERT_TEXTURE_LOADED(tBackGround, "bg");
 	ASSIGN_DEFAULT(tBackGround);
 
-	tBackGround_menu = loadTextureAnySize(ResolveArtName(EPRO_TEXT("bg_menu"sv), gGameConfig->menuArt));
+	tBackGround_menu = loadArtTexture(ResolveArtName(EPRO_TEXT("bg_menu"sv), gGameConfig->menuArt));
 	ASSIGN_DEFAULT(tBackGround_menu);
 
-	tBackGround_deck = loadTextureAnySize(ResolveArtName(EPRO_TEXT("bg_deck"sv), gGameConfig->deckArt));
+	tBackGround_deck = loadArtTexture(ResolveArtName(EPRO_TEXT("bg_deck"sv), gGameConfig->deckArt));
 	ASSIGN_DEFAULT(tBackGround_deck);
 
 	tBackGround_duel_topdown = loadTextureAnySize(EPRO_TEXT("bg_duel_topdown"sv));
@@ -323,6 +339,24 @@ void ImageManager::replaceTextureLoadingAnySize(irr::video::ITexture*& texture, 
 		driver->removeTexture(texture);
 	texture = tmp;
 }
+irr::video::ITexture* ImageManager::loadArtTexture(epro::path_stringview texture_name) {
+	auto* texture = loadTextureAnySize(texture_name);
+	if(texture || textures_path == BASE_PATH)
+		return texture;
+	// Um skin pode não conter a arte escolhida; nesse caso tenta ./textures/.
+	const auto old_path = std::exchange(textures_path, BASE_PATH);
+	texture = loadTextureAnySize(texture_name);
+	textures_path = old_path;
+	return texture;
+}
+void ImageManager::replaceArtTexture(irr::video::ITexture*& texture, irr::video::ITexture* fallback, epro::path_stringview texture_name) {
+	auto* tmp = loadArtTexture(texture_name);
+	if(!tmp)
+		tmp = fallback;
+	if(texture && texture != fallback)
+		driver->removeTexture(texture);
+	texture = tmp;
+}
 #define REPLACE_TEXTURE_WITH_FIXED_SIZE(obj,name,w,h) replaceTextureLoadingFixedSize(obj, def_##obj, EPRO_TEXT(name) ""sv, w, h)
 #define REPLACE_TEXTURE_ANY_SIZE(obj,name) replaceTextureLoadingAnySize(obj, def_##obj, EPRO_TEXT(name) ""sv)
 
@@ -347,9 +381,9 @@ void ImageManager::ChangeTextures(epro::path_stringview _path) {
 	REPLACE_TEXTURE_WITH_FIXED_SIZE(tHand[0], "f1", 89, 128);
 	REPLACE_TEXTURE_WITH_FIXED_SIZE(tHand[1], "f2", 89, 128);
 	REPLACE_TEXTURE_WITH_FIXED_SIZE(tHand[2], "f3", 89, 128);
-	replaceTextureLoadingAnySize(tBackGround, def_tBackGround, ResolveArtName(EPRO_TEXT("bg"sv), gGameConfig->fieldArt));
-	replaceTextureLoadingAnySize(tBackGround_menu, def_tBackGround_menu, ResolveArtName(EPRO_TEXT("bg_menu"sv), gGameConfig->menuArt));
-	replaceTextureLoadingAnySize(tBackGround_deck, def_tBackGround_deck, ResolveArtName(EPRO_TEXT("bg_deck"sv), gGameConfig->deckArt));
+	replaceArtTexture(tBackGround, def_tBackGround, ResolveArtName(EPRO_TEXT("bg"sv), gGameConfig->fieldArt));
+	replaceArtTexture(tBackGround_menu, def_tBackGround_menu, ResolveArtName(EPRO_TEXT("bg_menu"sv), gGameConfig->menuArt));
+	replaceArtTexture(tBackGround_deck, def_tBackGround_deck, ResolveArtName(EPRO_TEXT("bg_deck"sv), gGameConfig->deckArt));
 	REPLACE_TEXTURE_ANY_SIZE(tBackGround_duel_topdown, "bg_duel_topdown");
 	REPLACE_TEXTURE_ANY_SIZE(tField[0][0], "field2");
 	REPLACE_TEXTURE_ANY_SIZE(tFieldTransparent[0][0], "field-transparent2");
@@ -379,9 +413,9 @@ void ImageManager::ResetTextures() {
 	ChangeTextures(BASE_PATH);
 }
 void ImageManager::ReloadArtTextures() {
-	replaceTextureLoadingAnySize(tBackGround, def_tBackGround, ResolveArtName(EPRO_TEXT("bg"sv), gGameConfig->fieldArt));
-	replaceTextureLoadingAnySize(tBackGround_menu, def_tBackGround_menu, ResolveArtName(EPRO_TEXT("bg_menu"sv), gGameConfig->menuArt));
-	replaceTextureLoadingAnySize(tBackGround_deck, def_tBackGround_deck, ResolveArtName(EPRO_TEXT("bg_deck"sv), gGameConfig->deckArt));
+	replaceArtTexture(tBackGround, def_tBackGround, ResolveArtName(EPRO_TEXT("bg"sv), gGameConfig->fieldArt));
+	replaceArtTexture(tBackGround_menu, def_tBackGround_menu, ResolveArtName(EPRO_TEXT("bg_menu"sv), gGameConfig->menuArt));
+	replaceArtTexture(tBackGround_deck, def_tBackGround_deck, ResolveArtName(EPRO_TEXT("bg_deck"sv), gGameConfig->deckArt));
 	RefreshCovers();
 }
 void ImageManager::SetDevice(irr::IrrlichtDevice* dev) {
