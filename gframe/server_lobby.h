@@ -76,15 +76,20 @@ public:
 	static std::atomic_bool quickMatchTypeChanged;    // the server told us our slot in the room (STOC_TYPE_CHANGE)
 	static std::wstring quickMatchStyle;
 	static std::wstring quickMatchCurrentHost;
-	static std::wstring quickMatchRejectedHost;
+	static uint32_t quickMatchCurrentRoomId;
+	static std::wstring quickMatchCurrentRoomName;
+	static std::vector<uint32_t> quickMatchRejectedRoomIds;
+	static std::vector<std::wstring> quickMatchRejectedHosts;
+	static std::vector<std::wstring> quickMatchRejectedRoomNames;
 	static void ClearRejectedHost();
+	static void HandleQuickMatchReject();
 	static bool quickMatchSearchNext;
 	static int quickMatchTimeoutSeconds;
 	static bool StartQuickMatch(const std::wstring& style, bool searchNext, int timeoutSeconds);
 	static void CancelQuickMatch();
 	static void UpdateQuickMatch();
 	static void SetQuickMatchUi(bool searching);
-	static bool JoinRoomDirect(uint32_t roomid, const std::wstring& hostName = {});
+	static bool JoinRoomDirect(uint32_t roomid, const std::wstring& hostName = {}, const std::wstring& roomName = {});
 	static void HostQuickMatchRoom();
 	static void RestartQuickMatchSearch();
 	static void RequestQuickMatchRestart(bool keep_deadline = true);

@@ -7,7 +7,7 @@
 - [x] 3. BGM Folder: o browse deve localizar pastas com músicas (inclusive em subpastas/caminhos como `D:\Videos\Editar IA\Pack IA\Musica de background`), não apenas arquivos soltos.
 - [x] 4. Tela “Finalizado o uso do deck de apoio”: adicionar botão Desistir e liberar o Desistir ao entrar na partida, mesmo que o outro jogador ainda esteja nessa tela.
 - [x] 5. Popup de carta (duplo clique) deve ficar acima de todos os outros elementos/eventos.
-- [x] 6. Quick match: detectar “is an OCG card and cannot be used in these settings” e “This deck contains card types that are not allowed in the Main Deck”; sair da sala e não reentrar nesse host, armazenando o nome até o início da partida.
+- [x] 6. Quick match: detectar erros de deck (OCG-only, tipos inválidos no Main Deck, carta não oficial/pré-release) e “Unable to join. You were kicked from this room before.” em qualquer idioma; sair da sala e bloquear reentrada por id da sala, nome da sala e nome do host até o início da partida.
 - [x] 7. Quick match: timer de 5 min não pode resetar ao sair de sala sem partida iniciada; ao expirar, criar host; jogador que não marcar campo em 10 s deve ser expulso; ao marcar, iniciar partida.
 - [x] 8. Replay: botões de apagar todos, selecionar/rodar em seguida e selecionar/apagar selecionados devem estar disponíveis na janela de replays.
 - [x] 9. Salvamento automático de replay: remover “win” do nome e numerar por par de jogadores (`01`, `02`, `03`...).

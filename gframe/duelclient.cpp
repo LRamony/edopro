@@ -503,6 +503,8 @@ void DuelClient::HandleSTOCPacketLanAsync(const std::vector<uint8_t>& data) {
 			}
 			case DeckError::OCGONLY: {
 				text = epro::sprintf(gDataManager->GetSysString(1413), gDataManager->GetName(code));
+				// Detecta pelo tipo do erro, nao pelo texto: funciona em qualquer idioma.
+				ServerLobby::HandleQuickMatchReject();
 				break;
 			}
 			case DeckError::TCGONLY: {
@@ -534,10 +536,13 @@ void DuelClient::HandleSTOCPacketLanAsync(const std::vector<uint8_t>& data) {
 			}
 			case DeckError::FORBTYPE: {
 				text = gDataManager->GetSysString(1421).data();
+				// Detecta pelo tipo do erro, nao pelo texto: funciona em qualquer idioma.
+				ServerLobby::HandleQuickMatchReject();
 				break;
 			}
 			case DeckError::UNOFFICIALCARD: {
 				text = epro::sprintf(gDataManager->GetSysString(1422), gDataManager->GetName(code));
+				ServerLobby::HandleQuickMatchReject();
 				break;
 			}
 			case DeckError::INVALIDSIZE: {

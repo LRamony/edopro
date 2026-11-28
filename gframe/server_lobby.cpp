@@ -41,7 +41,11 @@ std::atomic<int> ServerLobby::quickMatchRole{ ServerLobby::QM_NONE };
 std::atomic_bool ServerLobby::quickMatchTypeChanged{ false };
 std::wstring ServerLobby::quickMatchStyle;
 std::wstring ServerLobby::quickMatchCurrentHost;
-std::wstring ServerLobby::quickMatchRejectedHost;
+uint32_t ServerLobby::quickMatchCurrentRoomId = 0;
+std::wstring ServerLobby::quickMatchCurrentRoomName;
+std::vector<uint32_t> ServerLobby::quickMatchRejectedRoomIds;
+std::vector<std::wstring> ServerLobby::quickMatchRejectedHosts;
+std::vector<std::wstring> ServerLobby::quickMatchRejectedRoomNames;
 static std::mutex quick_match_host_mutex;
 bool ServerLobby::quickMatchSearchNext = false;
 int ServerLobby::quickMatchTimeoutSeconds = 300;
@@ -151,16 +155,40 @@ void ServerLobby::CancelQuickMatch() {
 
 void ServerLobby::ClearRejectedHost() {
 	std::lock_guard<std::mutex> lock(quick_match_host_mutex);
-	quickMatchRejectedHost.clear();
+	quickMatchRejectedHosts.clear();
+	quickMatchRejectedRoomNames.clear();
+	quickMatchRejectedRoomIds.clear();
+}
+
+void ServerLobby::HandleQuickMatchReject() {
+	if(!quickMatchSession)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(quick_match_host_mutex);
+		auto add_unique = [](auto& list, const auto& value) {
+			if(std::find(list.begin(), list.end(), value) == list.end())
+				list.push_back(value);
+		};
+		if(!quickMatchCurrentHost.empty())
+			add_unique(quickMatchRejectedHosts, quickMatchCurrentHost);
+		if(!quickMatchCurrentRoomName.empty())
+			add_unique(quickMatchRejectedRoomNames, quickMatchCurrentRoomName);
+		if(quickMatchCurrentRoomId)
+			add_unique(quickMatchRejectedRoomIds, quickMatchCurrentRoomId);
+	}
+	quickMatchKickDetected = true;
 }
 
 void ServerLobby::HandleQuickMatchMessage(epro::wstringview text) {
 	// Only react while quick match has put us in a room lobby.
-	if(!quickMatchSession || quickMatchRole == QM_NONE || !mainGame->dInfo.isInLobby)
+	// Nao exigir isInLobby: a mensagem pode chegar durante o handshake, antes da flag.
+	if(!quickMatchSession || quickMatchRole == QM_NONE)
 		return;
 	static constexpr const wchar_t* reject_messages[] = {
 		L"is a pre-release or unofficial spell and cannot be used in these settings.",
-		L"System: Unable to join. You were kicked from this room before.",
+		// O prefixo "System: " e adicionado por AddChatMsg; a mensagem recebida nao o contem.
+		L"Unable to join. You were kicked from this room before.",
+		L"You were kicked from this room before",
 		L"Conexão perdida",
 		L"is an OCG card and cannot be used in these settings",
 		L"This deck contains card types that are not allowed in the Main Deck",
@@ -168,12 +196,7 @@ void ServerLobby::HandleQuickMatchMessage(epro::wstringview text) {
 	const auto normalized = Utils::ToUpperNoAccents(text);
 	for(const auto message : reject_messages) {
 		if(normalized.find(Utils::ToUpperNoAccents(message).data()) != std::wstring::npos) {
-			{
-				std::lock_guard<std::mutex> lock(quick_match_host_mutex);
-				if(!quickMatchCurrentHost.empty())
-					quickMatchRejectedHost = quickMatchCurrentHost;
-			}
-			quickMatchKickDetected = true;
+			HandleQuickMatchReject();
 			return;
 		}
 	}
@@ -199,7 +222,7 @@ void ServerLobby::RestartQuickMatchSearch() {
 	SetQuickMatchUi(true);
 }
 
-bool ServerLobby::JoinRoomDirect(uint32_t roomid, const std::wstring& hostName) {
+bool ServerLobby::JoinRoomDirect(uint32_t roomid, const std::wstring& hostName, const std::wstring& roomName) {
 	mainGame->ebNickName->setText(mainGame->ebNickNameOnline->getText());
 	const auto selected = mainGame->serverChoice->getSelected();
 	if(selected < 0 || selected >= static_cast<int>(serversVector.size()))
@@ -209,16 +232,21 @@ bool ServerLobby::JoinRoomDirect(uint32_t roomid, const std::wstring& hostName) 
 		return false;
 	mainGame->dInfo.secret.pass.clear();
 	DuelClient::is_local_host = false;
-	if(!DuelClient::StartClient(host.address, host.port, roomid, false))
-		return false;
-	quickMatchActive = false;
-	qmWaiting = false;
-	quickMatchTypeChanged = false;
+	// Define o papel antes de conectar: mensagens de erro podem chegar durante o handshake.
 	quickMatchRole = QM_GUEST;
 	{
 		std::lock_guard<std::mutex> lock(quick_match_host_mutex);
 		quickMatchCurrentHost = hostName;
+		quickMatchCurrentRoomName = roomName;
+		quickMatchCurrentRoomId = roomid;
 	}
+	if(!DuelClient::StartClient(host.address, host.port, roomid, false)) {
+		quickMatchRole = QM_NONE;
+		return false;
+	}
+	quickMatchActive = false;
+	qmWaiting = false;
+	quickMatchTypeChanged = false;
 	SetQuickMatchUi(false);
 	mainGame->HideElement(mainGame->wRoomListPlaceholder);
 	return true;
@@ -301,10 +329,16 @@ void ServerLobby::UpdateQuickMatch() {
 					std::wstring host_name = room.players.empty() ? room.name : room.players.front();
 					{
 						std::lock_guard<std::mutex> lock(quick_match_host_mutex);
-						if(!quickMatchRejectedHost.empty() && host_name == quickMatchRejectedHost)
+						// A mesma sala pode mudar de nome/jogador entre atualizacoes da lista;
+						// usar id + nome da sala + nome do host evita reentrar nela.
+						if(std::find(quickMatchRejectedRoomIds.begin(), quickMatchRejectedRoomIds.end(), room.id) != quickMatchRejectedRoomIds.end())
+							continue;
+						if(std::find(quickMatchRejectedRoomNames.begin(), quickMatchRejectedRoomNames.end(), room.name) != quickMatchRejectedRoomNames.end())
+							continue;
+						if(std::find(quickMatchRejectedHosts.begin(), quickMatchRejectedHosts.end(), host_name) != quickMatchRejectedHosts.end())
 							continue;
 					}
-					if(GetStyleFromBanlistName(banlist) == quickMatchStyle && JoinRoomDirect(room.id, host_name))
+					if(GetStyleFromBanlistName(banlist) == quickMatchStyle && JoinRoomDirect(room.id, host_name, room.name))
 						return true;
 				}
 				return false;
