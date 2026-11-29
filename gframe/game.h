@@ -7,6 +7,7 @@
 #include <vector>
 #include <list>
 #include <atomic>
+#include <mutex>
 #include "materials.h"
 #include "settings_window.h"
 #include "config.h"
@@ -737,6 +738,11 @@ public:
 	bool hasLockedCard{ false };
 	bool cardInfoLocked{ false };
 	bool waitingForCardLockKey{ false };
+	// ShowCardInfo touches Irrlicht widgets (including CGUICustomText::breakText),
+	// and is called both from the main thread and from the duel packet thread.
+	// A dedicated recursive lock prevents the text layout from being rebuilt by
+	// two threads at once, which corrupts BrokenText and crashes the process.
+	std::recursive_mutex cardInfoMutex;
 
 
 	irr::core::dimension2d<irr::u32> window_size;

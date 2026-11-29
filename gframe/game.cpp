@@ -3056,6 +3056,7 @@ void Game::LoadServers() {
 	}
 }
 void Game::SetPersistentCardInfo(uint32_t code, int player) {
+	std::lock_guard<std::recursive_mutex> lock(cardInfoMutex);
 	if(!gGameConfig->persistentCardInfo || code == 0)
 		return;
 	auto cd = gDataManager->GetCardData(code);
@@ -3073,6 +3074,7 @@ void Game::SetPersistentCardInfo(uint32_t code, int player) {
 }
 
 void Game::RestorePersistentCardInfo() {
+	std::lock_guard<std::recursive_mutex> lock(cardInfoMutex);
 	if(cardInfoLocked && hasLockedCard && lockedCardCode) {
 		ShowCardInfo(lockedCardCode, false, imgType::ART, true);
 		return;
@@ -3092,6 +3094,7 @@ void Game::UpdateCardLockKeyButton() {
 }
 
 void Game::ToggleCardInfoLock() {
+	std::lock_guard<std::recursive_mutex> lock(cardInfoMutex);
 	if(cardInfoLocked) {
 		// Destravar não deve apagar a carta persistente: a última carta ativada
 		// volta a ser exibida normalmente pela opção "Persistent Card Information".
@@ -3120,6 +3123,7 @@ void Game::ToggleCardInfoLock() {
 }
 
 void Game::ShowCardInfo(uint32_t code, bool resize, imgType type, bool forcePersistent) {
+	std::lock_guard<std::recursive_mutex> lock(cardInfoMutex);
 	static auto prevtype = imgType::ART;
 	if(cardInfoLocked && !forcePersistent && code != lockedCardCode)
 		return;
@@ -3257,6 +3261,7 @@ void Game::ShowCardInfo(uint32_t code, bool resize, imgType type, bool forcePers
 		stText->setText(gDataManager->GetText(code).data());
 }
 void Game::ShowCardPopup(uint32_t code) {
+	std::lock_guard<std::recursive_mutex> lock(cardInfoMutex);
 	if(!code || (cardInfoLocked && code != lockedCardCode))
 		return;
 	imgCardPopup->setImage(imageManager.GetTextureCard(code, imgType::ART, false, true));
@@ -3288,6 +3293,7 @@ void Game::UpdateCreditsPosition() {
 	stCreditsLink->setRelativePosition(irr::core::recti(x, top, x + linkWidth, top + height));
 }
 void Game::RefreshCardInfoTextPositions() {
+	std::lock_guard<std::recursive_mutex> lock(cardInfoMutex);
 	const int xLeft = Scale(15);
 	const int xRight = Scale(287 * window_scale.X);
 	int offset = Scale(33) + std::max(stCreditsLabel->getTextHeight(), stCreditsLink->getTextHeight()) + Scale(2);
@@ -3304,6 +3310,7 @@ void Game::RefreshCardInfoTextPositions() {
 	stText->setRelativePosition(irr::core::recti(xLeft, offset, xRight, stText->getParent()->getAbsolutePosition().getHeight() - Scale(1)));
 }
 void Game::ClearCardInfo(int player) {
+	std::lock_guard<std::recursive_mutex> lock(cardInfoMutex);
 	if((hasLockedCard && cardInfoLocked) || (gGameConfig->persistentCardInfo && hasPersistentCard)) {
 		RestorePersistentCardInfo();
 		return;
