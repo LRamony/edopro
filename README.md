@@ -10,6 +10,7 @@ This repository is for the game client only. Related Ignis projects:
 - [Canonical card script collection](https://github.com/ProjectIgnis/CardScripts)
 - [Canonical card databases collection](https://github.com/ProjectIgnis/BabelCdb)
 - [WindBot Ignite](https://github.com/ProjectIgnis/windbot/)
+- [Download Texture](https://github.com/Lahrenheit/EDOPRO-Skinpack)
 
 ## Contributing
 
