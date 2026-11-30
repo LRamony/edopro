@@ -211,12 +211,16 @@ void ServerLobby::RequestQuickMatchRestart(bool keep_deadline) {
 
 void ServerLobby::RestartQuickMatchSearch() {
 	// Keep qmDeadline untouched: the 5 minute search timer must not restart.
+	// If it expired during a match/kick flow, start a fresh window so we don't host immediately.
 	quickMatchRestartPending = false;
 	if(serversVector.empty()) {
 		quickMatchSession = false;
 		return;
 	}
-	qmNextRefresh = qm_clock::now();
+	const auto now = qm_clock::now();
+	if(now >= qmDeadline)
+		qmDeadline = now + std::chrono::seconds(quickMatchTimeoutSeconds);
+	qmNextRefresh = now;
 	qmWaiting = false;
 	quickMatchActive = true;
 	SetQuickMatchUi(true);
