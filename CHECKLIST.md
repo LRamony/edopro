@@ -18,3 +18,4 @@
 - [x] 14. Play next: executar todos os replays selecionados, iniciando o primeiro imediatamente e encadeando os demais após cada fim de partida.
 - [x] 15. Corrigir crash de corrupção do `CGUICustomText::breakText` ao atualizar info de carta simultaneamente pela thread do parser e pela thread principal (tradução).
 - [x] 16. Quick match: ao voltar a buscar após partida/kick com "Search Next", reiniciar a janela de 5 minutos se o deadline antigo já expirou, evitando criar sala host imediatamente.
+- [x] 17. Quick match: ao sair de uma sala por timeout de 10s ou por entrar como espectador, registrar host/sala como rejeitados nesta sessão para não reentrar.

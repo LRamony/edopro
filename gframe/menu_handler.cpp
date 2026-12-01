@@ -183,6 +183,8 @@ void ServerLobby::QuickMatchLobbyTick() {
 		const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - qm_lobby_start).count();
 		const auto remaining = 10 - elapsed;
 		if(remaining <= 0) {
+			// O host não iniciou a tempo: evita reentrar nesse host/sala nesta sessão de quick match.
+			HandleQuickMatchReject();
 			leave_and_search();
 			return;
 		}
@@ -221,8 +223,10 @@ void ServerLobby::QuickMatchLobbyTick() {
 	quickMatchTypeChanged = false;
 	// joined as a spectator: leave and look for another room
 	if(mainGame->dInfo.player_type >= mainGame->dInfo.team1 + mainGame->dInfo.team2) {
-		if(quickMatchRole == QM_GUEST)
+		if(quickMatchRole == QM_GUEST) {
+			HandleQuickMatchReject();
 			leave_and_search();
+		}
 		return;
 	}
 	// pick the last deck used in the deck editor and click "ready"
